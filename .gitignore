@@ -1,0 +1,36 @@
+# Environment variables
+.env
+.env.local
+.env.*.local
+backend/.env
+frontend/.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+*.egg-info/
+
+# Node / Next.js
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/build/
+
+# Storage & Runtime Data
+storage/uploads/*
+storage/chroma/*
+storage/exports/*
+storage/db/*
+!storage/uploads/.gitkeep
+!storage/chroma/.gitkeep
+!storage/exports/.gitkeep
+!storage/db/.gitkeep
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
