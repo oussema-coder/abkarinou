@@ -79,7 +79,58 @@ def _reset_daily_if_needed(user: User) -> None:
         user.tokens_today = 0
         user.credits_used_today = 0.0
         user.reserved_credits = 0.0
+        user.voice_seconds_today = 0
         user.last_usage_date = today_str
+
+
+def check_voice_budget(db: Session, user_id: str) -> Tuple[int, int]:
+    """
+    Returns (remaining_seconds, daily_limit_seconds).
+    Raises 403 if suspended, 429 if daily voice minute limit is exhausted.
+    """
+    cfg = get_or_create_site_config(db)
+    if user_id == "default_teacher":
+        limit_sec = int(cfg.premium_daily_voice_minutes) * 60
+        return limit_sec, limit_sec
+
+    with _usage_lock:
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            limit_sec = int(cfg.free_daily_voice_minutes) * 60
+            return limit_sec, limit_sec
+
+        db.refresh(user)
+        if not user.is_active:
+            raise HTTPException(status_code=403, detail="Your account is suspended. Contact the administrator.")
+
+        plan = get_effective_plan(user, db)
+        daily_min = int(cfg.premium_daily_voice_minutes if plan == "premium" else cfg.free_daily_voice_minutes)
+        limit_sec = max(0, daily_min * 60)
+        _reset_daily_if_needed(user)
+        db.commit()
+
+        used_sec = int(user.voice_seconds_today or 0)
+        remaining = max(0, limit_sec - used_sec)
+        if remaining <= 0:
+            raise HTTPException(
+                status_code=429,
+                detail=f"استنفدت رصيدك اليومي للدردشة الصوتية المباشرة ({daily_min} دقيقة). قم بالترقية أو تواصل عبر واتساب.",
+            )
+        return remaining, limit_sec
+
+
+def record_voice_usage(db: Session, user_id: str, seconds: int) -> None:
+    if user_id == "default_teacher" or seconds <= 0:
+        return
+    with _usage_lock:
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            return
+        db.refresh(user)
+        _reset_daily_if_needed(user)
+        user.voice_seconds_today = int(user.voice_seconds_today or 0) + int(seconds)
+        user.voice_seconds_total = int(user.voice_seconds_total or 0) + int(seconds)
+        db.commit()
 
 
 def estimate_minimum_credits(model_name: Optional[str], estimated_chars: int = 0) -> float:

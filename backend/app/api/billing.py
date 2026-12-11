@@ -22,6 +22,8 @@ def get_public_config(db: Session = Depends(get_db)):
     return {
         "free_daily_ai_limit": cfg.free_daily_ai_limit,
         "premium_daily_ai_limit": cfg.premium_daily_ai_limit,
+        "free_daily_voice_minutes": cfg.free_daily_voice_minutes,
+        "premium_daily_voice_minutes": cfg.premium_daily_voice_minutes,
         "free_max_files": cfg.free_max_files,
         "premium_max_files": cfg.premium_max_files,
         "free_max_upload_mb": cfg.free_max_upload_mb,
@@ -45,6 +47,8 @@ def get_my_billing_status(
             "daily_ai_limit": cfg.premium_daily_ai_limit,
             "credits_used_today": 0.0,
             "daily_credit_limit": cfg.premium_daily_ai_limit,
+            "voice_seconds_today": 0,
+            "daily_voice_minutes": cfg.premium_daily_voice_minutes,
             "tokens_today": 0,
             "tokens_total": 0,
             "files_count": db.query(Document).filter(Document.user_id == user_id).count(),
@@ -63,6 +67,7 @@ def get_my_billing_status(
     used_today = user.ai_requests_today if is_today else 0
     credits_today = round(user.credits_used_today, 2) if is_today else 0.0
     tokens_today = user.tokens_today if is_today else 0
+    voice_sec_today = int(user.voice_seconds_today or 0) if is_today else 0
 
     return {
         "plan": plan,
@@ -71,6 +76,8 @@ def get_my_billing_status(
         "daily_ai_limit": cfg.premium_daily_ai_limit if plan == "premium" else cfg.free_daily_ai_limit,
         "credits_used_today": credits_today,
         "daily_credit_limit": cfg.premium_daily_ai_limit if plan == "premium" else cfg.free_daily_ai_limit,
+        "voice_seconds_today": voice_sec_today,
+        "daily_voice_minutes": cfg.premium_daily_voice_minutes if plan == "premium" else cfg.free_daily_voice_minutes,
         "tokens_today": tokens_today,
         "tokens_total": user.tokens_total,
         "files_count": db.query(Document).filter(Document.user_id == user_id).count(),

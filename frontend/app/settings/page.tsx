@@ -106,7 +106,7 @@ export default function SettingsPage() {
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="p-3.5 rounded-xl bg-[#f6f1e6] border-2 border-[#0f0d0a]">
               <div className="text-xs font-bold text-[#0f0d0a]/70">
                 {lang === "ar" ? "رصيد الذكاء اليوم (حسب التوكنز)" : "AI Credits Today (Token-Based)"}
@@ -116,6 +116,14 @@ export default function SettingsPage() {
               </div>
               <div className="text-[10px] font-bold text-[#0f0d0a]/60 mt-0.5">
                 {billing.tokens_today.toLocaleString()} tokens
+              </div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-[#f6f1e6] border-2 border-[#0f0d0a]">
+              <div className="text-xs font-bold text-[#0f0d0a]/70">
+                {lang === "ar" ? "دقائق الصوت المباشر اليوم" : "Live Voice Minutes Today"}
+              </div>
+              <div className="font-display text-xl text-[#0f0d0a] mt-1">
+                {(billing.voice_seconds_today / 60).toFixed(1)} / {billing.daily_voice_minutes} {lang === "ar" ? "د" : "m"}
               </div>
             </div>
             <div className="p-3.5 rounded-xl bg-[#f6f1e6] border-2 border-[#0f0d0a]">

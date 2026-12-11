@@ -16,9 +16,11 @@ import {
   FileText,
   Sparkles,
   Loader2,
+  PhoneCall,
 } from "lucide-react";
 import { useApp } from "@/components/AppContext";
 import { API_BASE, api, getAuthToken } from "@/lib/api";
+import { LiveVoiceModal } from "@/components/LiveVoiceModal";
 import { MarkdownRenderer } from "@/components/MarkdownRenderer";
 import { ChatMessage, Conversation, DocumentItem, Lang, SourceCitation } from "@/types";
 
@@ -43,6 +45,7 @@ function AssistantContent() {
   const [uploading, setUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [liveVoiceOpen, setLiveVoiceOpen] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -502,6 +505,18 @@ function AssistantContent() {
               {uploading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Paperclip className="w-5 h-5" />}
             </button>
 
+            <button
+              type="button"
+              onClick={() => setLiveVoiceOpen(true)}
+              title={chatLang === "ar" ? "تحدث مع عبقرينو مباشرة بالصوت" : "Talk Live with Ab9arino"}
+              className="comic-btn px-3.5 py-3 rounded-xl bg-[#25D366] text-[#0f0d0a] font-extrabold text-xs flex items-center gap-1.5 shrink-0"
+            >
+              <PhoneCall className="w-4 h-4" />
+              <span className="hidden sm:inline">
+                {chatLang === "ar" ? "تحدث مع عبقرينو" : "Talk Live"}
+              </span>
+            </button>
+
             <textarea
               rows={1}
               value={input}
@@ -539,6 +554,14 @@ function AssistantContent() {
           </div>
         </div>
       </section>
+
+      <LiveVoiceModal
+        open={liveVoiceOpen}
+        onClose={() => setLiveVoiceOpen(false)}
+        language={chatLang}
+        useAllDocuments={useAllDocs}
+        selectedDocumentIds={selectedDocIds}
+      />
     </div>
   );
 }

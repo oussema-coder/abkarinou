@@ -114,6 +114,8 @@ export interface BillingStatus {
   daily_ai_limit: number;
   credits_used_today: number;
   daily_credit_limit: number;
+  voice_seconds_today: number;
+  daily_voice_minutes: number;
   tokens_today: number;
   tokens_total: number;
   files_count: number;
@@ -125,6 +127,8 @@ export interface BillingStatus {
 export interface SiteConfig {
   free_daily_ai_limit: number;
   premium_daily_ai_limit: number;
+  free_daily_voice_minutes: number;
+  premium_daily_voice_minutes: number;
   free_max_files: number;
   premium_max_files: number;
   free_max_upload_mb: number;
@@ -158,6 +162,8 @@ export interface AdminUser {
   tokens_total: number;
   credits_used_today: number;
   credits_used_total: number;
+  voice_seconds_today?: number;
+  voice_seconds_total?: number;
   doc_count: number;
   storage_bytes: number;
   created_at: string;

@@ -56,6 +56,8 @@ class WhatsAppEntry(BaseModel):
 class SiteConfigUpdate(BaseModel):
     free_daily_ai_limit: Optional[int] = Field(default=None, ge=1, le=10000)
     premium_daily_ai_limit: Optional[int] = Field(default=None, ge=1, le=100000)
+    free_daily_voice_minutes: Optional[int] = Field(default=None, ge=0, le=1440)
+    premium_daily_voice_minutes: Optional[int] = Field(default=None, ge=0, le=1440)
     free_max_files: Optional[int] = Field(default=None, ge=1, le=1000)
     premium_max_files: Optional[int] = Field(default=None, ge=1, le=10000)
     free_max_upload_mb: Optional[int] = Field(default=None, ge=1, le=100)
@@ -127,6 +129,8 @@ def list_all_users(
             "tokens_total": u.tokens_total,
             "credits_used_today": round(u.credits_used_today, 2),
             "credits_used_total": round(u.credits_used_total, 2),
+            "voice_seconds_today": int(u.voice_seconds_today or 0),
+            "voice_seconds_total": int(u.voice_seconds_total or 0),
             "doc_count": int(doc_counts.get(u.id, 0)),
             "storage_bytes": int(storage_sums.get(u.id, 0)),
             "signup_ip": u.signup_ip,
@@ -165,6 +169,7 @@ def update_user_admin(
         u.ai_requests_today = 0
         u.tokens_today = 0
         u.credits_used_today = 0.0
+        u.voice_seconds_today = 0
 
     db.commit()
     db.refresh(u)
@@ -254,6 +259,8 @@ def get_admin_config(
     return {
         "free_daily_ai_limit": cfg.free_daily_ai_limit,
         "premium_daily_ai_limit": cfg.premium_daily_ai_limit,
+        "free_daily_voice_minutes": cfg.free_daily_voice_minutes,
+        "premium_daily_voice_minutes": cfg.premium_daily_voice_minutes,
         "free_max_files": cfg.free_max_files,
         "premium_max_files": cfg.premium_max_files,
         "free_max_upload_mb": cfg.free_max_upload_mb,
@@ -273,6 +280,8 @@ def update_admin_config(
     for field in (
         "free_daily_ai_limit",
         "premium_daily_ai_limit",
+        "free_daily_voice_minutes",
+        "premium_daily_voice_minutes",
         "free_max_files",
         "premium_max_files",
         "free_max_upload_mb",

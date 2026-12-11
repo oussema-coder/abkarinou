@@ -500,6 +500,30 @@ export default function AdminPage() {
               />
             </div>
             <div>
+              <label className="block text-xs font-extrabold mb-1">دقائق الصوت المباشر يومياً (مجاني)</label>
+              <input
+                type="number"
+                min={0}
+                value={config.free_daily_voice_minutes}
+                onChange={(e) =>
+                  setConfig({ ...config, free_daily_voice_minutes: Number(e.target.value) })
+                }
+                className="w-full rounded-xl border-2 border-[#0f0d0a] bg-[#f6f1e6] px-3 py-2 text-sm font-bold"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-extrabold mb-1">دقائق الصوت المباشر يومياً (Premium)</label>
+              <input
+                type="number"
+                min={0}
+                value={config.premium_daily_voice_minutes}
+                onChange={(e) =>
+                  setConfig({ ...config, premium_daily_voice_minutes: Number(e.target.value) })
+                }
+                className="w-full rounded-xl border-2 border-[#0f0d0a] bg-[#f6f1e6] px-3 py-2 text-sm font-bold"
+              />
+            </div>
+            <div>
               <label className="block text-xs font-extrabold mb-1">سعر الاشتراك المعروض</label>
               <input
                 type="text"

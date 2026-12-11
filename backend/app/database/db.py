@@ -40,11 +40,22 @@ def init_db():
             "credits_used_today": "ALTER TABLE users ADD COLUMN credits_used_today FLOAT NOT NULL DEFAULT 0.0",
             "credits_used_total": "ALTER TABLE users ADD COLUMN credits_used_total FLOAT NOT NULL DEFAULT 0.0",
             "reserved_credits": "ALTER TABLE users ADD COLUMN reserved_credits FLOAT NOT NULL DEFAULT 0.0",
+            "voice_seconds_today": "ALTER TABLE users ADD COLUMN voice_seconds_today INTEGER NOT NULL DEFAULT 0",
+            "voice_seconds_total": "ALTER TABLE users ADD COLUMN voice_seconds_total INTEGER NOT NULL DEFAULT 0",
             "last_usage_date": "ALTER TABLE users ADD COLUMN last_usage_date VARCHAR(20)",
             "signup_ip": "ALTER TABLE users ADD COLUMN signup_ip VARCHAR(64)",
             "last_ip": "ALTER TABLE users ADD COLUMN last_ip VARCHAR(64)",
         }
         for col, stmt in alter_stmts.items():
             if col not in cols:
+                conn.execute(text(stmt))
+
+        cfg_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(site_config)"))}
+        cfg_alter = {
+            "free_daily_voice_minutes": "ALTER TABLE site_config ADD COLUMN free_daily_voice_minutes INTEGER NOT NULL DEFAULT 5",
+            "premium_daily_voice_minutes": "ALTER TABLE site_config ADD COLUMN premium_daily_voice_minutes INTEGER NOT NULL DEFAULT 60",
+        }
+        for col, stmt in cfg_alter.items():
+            if col not in cfg_cols:
                 conn.execute(text(stmt))
         conn.commit()

@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from app.api import admin, auth, billing, chat, documents, generator, projects
+from app.api import admin, auth, billing, chat, documents, generator, live_voice, projects
 from app.core.config import settings
 from app.database.db import SessionLocal, init_db
 from app.services.gemini_service import gemini_service
@@ -82,5 +82,6 @@ app.include_router(billing.router)
 app.include_router(admin.router)
 app.include_router(documents.router)
 app.include_router(chat.router)
+app.include_router(live_voice.router)
 app.include_router(generator.router)
 app.include_router(projects.router)
