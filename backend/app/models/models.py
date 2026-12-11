@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Integer, Boolean, DateTime, Text, ForeignKey
+from sqlalchemy import Column, String, Integer, Float, Boolean, DateTime, Text, ForeignKey
 from sqlalchemy.orm import relationship
 from app.database.db import Base
 
@@ -26,6 +26,10 @@ class User(Base):
     is_admin = Column(Boolean, nullable=False, default=False)
     ai_requests_today = Column(Integer, nullable=False, default=0)
     ai_requests_total = Column(Integer, nullable=False, default=0)
+    tokens_today = Column(Integer, nullable=False, default=0)
+    tokens_total = Column(Integer, nullable=False, default=0)
+    credits_used_today = Column(Float, nullable=False, default=0.0)
+    credits_used_total = Column(Float, nullable=False, default=0.0)
     last_usage_date = Column(String(20), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
     last_login_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -35,8 +39,8 @@ class SiteConfig(Base):
     __tablename__ = "site_config"
 
     id = Column(String(32), primary_key=True, default="global")
-    free_daily_ai_limit = Column(Integer, nullable=False, default=15)
-    premium_daily_ai_limit = Column(Integer, nullable=False, default=300)
+    free_daily_ai_limit = Column(Integer, nullable=False, default=500)
+    premium_daily_ai_limit = Column(Integer, nullable=False, default=10000)
     free_max_files = Column(Integer, nullable=False, default=5)
     premium_max_files = Column(Integer, nullable=False, default=100)
     free_max_upload_mb = Column(Integer, nullable=False, default=10)

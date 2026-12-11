@@ -13,7 +13,7 @@ from app.schemas.schemas import (
 )
 from app.services.export_service import export_to_docx, export_to_pdf
 from app.services.generation_service import generate_educational_document
-from app.services.usage_service import check_and_increment_ai_usage
+from app.services.usage_service import check_ai_budget, record_ai_usage
 
 router = APIRouter(prefix="/api/generator", tags=["generator"])
 
@@ -44,7 +44,7 @@ def generate_document(
     db: Session = Depends(get_db),
     user_id: str = Depends(get_user_id),
 ):
-    check_and_increment_ai_usage(db, user_id)
+    check_ai_budget(db, user_id)
     settings_row = db.query(TeacherSettings).filter(TeacherSettings.user_id == user_id).first()
     preferred_model = settings_row.preferred_model if settings_row else None
 
@@ -56,6 +56,14 @@ def generate_document(
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc))
+
+    record_ai_usage(
+        db,
+        user_id,
+        preferred_model,
+        usage.get("prompt_tokens", 0),
+        usage.get("completion_tokens", 0),
+    )
 
     meta = {
         "num_exercises": req.num_exercises,

@@ -113,6 +113,10 @@ def list_all_users(
             "is_admin": u.is_admin,
             "ai_requests_today": u.ai_requests_today,
             "ai_requests_total": u.ai_requests_total,
+            "tokens_today": u.tokens_today,
+            "tokens_total": u.tokens_total,
+            "credits_used_today": round(u.credits_used_today, 2),
+            "credits_used_total": round(u.credits_used_total, 2),
             "doc_count": int(doc_counts.get(u.id, 0)),
             "storage_bytes": int(storage_sums.get(u.id, 0)),
             "created_at": u.created_at,
@@ -147,6 +151,8 @@ def update_user_admin(
         u.is_admin = payload.is_admin
     if payload.reset_daily_usage:
         u.ai_requests_today = 0
+        u.tokens_today = 0
+        u.credits_used_today = 0.0
 
     db.commit()
     db.refresh(u)

@@ -119,10 +119,13 @@ export default function SettingsPage() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="p-3.5 rounded-xl bg-[#f6f1e6] border-2 border-[#0f0d0a]">
               <div className="text-xs font-bold text-[#0f0d0a]/70">
-                {lang === "ar" ? "طلبات الذكاء اليوم" : "AI Requests Today"}
+                {lang === "ar" ? "رصيد الذكاء اليوم (حسب التوكنز)" : "AI Credits Today (Token-Based)"}
               </div>
               <div className="font-display text-xl text-[#1e40c9] mt-1">
-                {billing.ai_requests_today} / {billing.daily_ai_limit}
+                {billing.credits_used_today} / {billing.daily_credit_limit}
+              </div>
+              <div className="text-[10px] font-bold text-[#0f0d0a]/60 mt-0.5">
+                {billing.tokens_today.toLocaleString()} tokens
               </div>
             </div>
             <div className="p-3.5 rounded-xl bg-[#f6f1e6] border-2 border-[#0f0d0a]">

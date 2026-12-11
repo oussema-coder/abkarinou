@@ -42,6 +42,10 @@ def get_my_billing_status(
             "is_admin": True,
             "ai_requests_today": 0,
             "daily_ai_limit": cfg.premium_daily_ai_limit,
+            "credits_used_today": 0.0,
+            "daily_credit_limit": cfg.premium_daily_ai_limit,
+            "tokens_today": 0,
+            "tokens_total": 0,
             "files_count": db.query(Document).filter(Document.user_id == user_id).count(),
             "max_files": cfg.premium_max_files,
             "max_upload_mb": cfg.premium_max_upload_mb,
@@ -54,13 +58,20 @@ def get_my_billing_status(
 
     plan = get_effective_plan(user, db)
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    used_today = user.ai_requests_today if user.last_usage_date == today_str else 0
+    is_today = user.last_usage_date == today_str
+    used_today = user.ai_requests_today if is_today else 0
+    credits_today = round(user.credits_used_today, 2) if is_today else 0.0
+    tokens_today = user.tokens_today if is_today else 0
 
     return {
         "plan": plan,
         "is_admin": user.is_admin,
         "ai_requests_today": used_today,
         "daily_ai_limit": cfg.premium_daily_ai_limit if plan == "premium" else cfg.free_daily_ai_limit,
+        "credits_used_today": credits_today,
+        "daily_credit_limit": cfg.premium_daily_ai_limit if plan == "premium" else cfg.free_daily_ai_limit,
+        "tokens_today": tokens_today,
+        "tokens_total": user.tokens_total,
         "files_count": db.query(Document).filter(Document.user_id == user_id).count(),
         "max_files": cfg.premium_max_files if plan == "premium" else cfg.free_max_files,
         "max_upload_mb": cfg.premium_max_upload_mb if plan == "premium" else cfg.free_max_upload_mb,

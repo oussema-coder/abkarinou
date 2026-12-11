@@ -35,6 +35,10 @@ def init_db():
             "is_admin": "ALTER TABLE users ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT 0",
             "ai_requests_today": "ALTER TABLE users ADD COLUMN ai_requests_today INTEGER NOT NULL DEFAULT 0",
             "ai_requests_total": "ALTER TABLE users ADD COLUMN ai_requests_total INTEGER NOT NULL DEFAULT 0",
+            "tokens_today": "ALTER TABLE users ADD COLUMN tokens_today INTEGER NOT NULL DEFAULT 0",
+            "tokens_total": "ALTER TABLE users ADD COLUMN tokens_total INTEGER NOT NULL DEFAULT 0",
+            "credits_used_today": "ALTER TABLE users ADD COLUMN credits_used_today FLOAT NOT NULL DEFAULT 0.0",
+            "credits_used_total": "ALTER TABLE users ADD COLUMN credits_used_total FLOAT NOT NULL DEFAULT 0.0",
             "last_usage_date": "ALTER TABLE users ADD COLUMN last_usage_date VARCHAR(20)",
         }
         for col, stmt in alter_stmts.items():

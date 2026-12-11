@@ -112,6 +112,10 @@ export interface BillingStatus {
   is_admin: boolean;
   ai_requests_today: number;
   daily_ai_limit: number;
+  credits_used_today: number;
+  daily_credit_limit: number;
+  tokens_today: number;
+  tokens_total: number;
   files_count: number;
   max_files: number;
   max_upload_mb: number;
@@ -150,6 +154,10 @@ export interface AdminUser {
   is_admin: boolean;
   ai_requests_today: number;
   ai_requests_total: number;
+  tokens_today: number;
+  tokens_total: number;
+  credits_used_today: number;
+  credits_used_total: number;
   doc_count: number;
   storage_bytes: number;
   created_at: string;

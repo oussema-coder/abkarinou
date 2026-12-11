@@ -204,7 +204,7 @@ export default function AdminPage() {
               <tr className="bg-[#0f0d0a] text-[#ffc900]">
                 <th className="p-3">المستخدم</th>
                 <th className="p-3">الخطة</th>
-                <th className="p-3">استخدام AI (اليوم / الكل)</th>
+                <th className="p-3">الرصيد والتوكنز (اليوم / الكل)</th>
                 <th className="p-3">الملفات</th>
                 <th className="p-3">الحالة</th>
                 <th className="p-3">إجراءات</th>
@@ -227,7 +227,10 @@ export default function AdminPage() {
                     </span>
                   </td>
                   <td className="p-3">
-                    {u.ai_requests_today} / {u.ai_requests_total}
+                    <div>{u.credits_used_today} / {u.credits_used_total} نقطة</div>
+                    <div className="text-[10px] text-[#0f0d0a]/65">
+                      {u.tokens_today.toLocaleString()} / {u.tokens_total.toLocaleString()} tokens
+                    </div>
                   </td>
                   <td className="p-3">
                     {u.doc_count} ({formatBytes(u.storage_bytes)})
@@ -455,7 +458,7 @@ export default function AdminPage() {
         <form onSubmit={handleSaveConfig} className="bg-white comic-panel rounded-xl p-6 space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-extrabold mb-1">حد AI اليومي (مجاني)</label>
+              <label className="block text-xs font-extrabold mb-1">رصيد النقاط اليومي (مجاني)</label>
               <input
                 type="number"
                 value={config.free_daily_ai_limit}
@@ -466,7 +469,7 @@ export default function AdminPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-extrabold mb-1">حد AI اليومي (Premium)</label>
+              <label className="block text-xs font-extrabold mb-1">رصيد النقاط اليومي (Premium)</label>
               <input
                 type="number"
                 value={config.premium_daily_ai_limit}
