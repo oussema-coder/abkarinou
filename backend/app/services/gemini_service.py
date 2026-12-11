@@ -108,6 +108,7 @@ class GeminiService:
         history: Optional[List[Dict[str, str]]] = None,
         model_name: Optional[str] = None,
         temperature: float = 0.5,
+        max_output_tokens: Optional[int] = None,
     ) -> Generator[Dict[str, Any], None, None]:
         client = self._get_client()
         target_model = model_name or settings.GEMINI_MODEL
