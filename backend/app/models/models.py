@@ -20,8 +20,51 @@ class User(Base):
     email = Column(String(255), nullable=False, unique=True, index=True)
     name = Column(String(255), nullable=False)
     picture = Column(String(500), nullable=True)
+    plan = Column(String(20), nullable=False, default="free")  # free | premium
+    premium_expires_at = Column(DateTime(timezone=True), nullable=True)
+    is_active = Column(Boolean, nullable=False, default=True)
+    is_admin = Column(Boolean, nullable=False, default=False)
+    ai_requests_today = Column(Integer, nullable=False, default=0)
+    ai_requests_total = Column(Integer, nullable=False, default=0)
+    last_usage_date = Column(String(20), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
     last_login_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class SiteConfig(Base):
+    __tablename__ = "site_config"
+
+    id = Column(String(32), primary_key=True, default="global")
+    free_daily_ai_limit = Column(Integer, nullable=False, default=15)
+    premium_daily_ai_limit = Column(Integer, nullable=False, default=300)
+    free_max_files = Column(Integer, nullable=False, default=5)
+    premium_max_files = Column(Integer, nullable=False, default=100)
+    free_max_upload_mb = Column(Integer, nullable=False, default=10)
+    premium_max_upload_mb = Column(Integer, nullable=False, default=25)
+    premium_price_label = Column(String(120), nullable=False, default="29 TND / شهر")
+    whatsapp_numbers_json = Column(Text, nullable=False, default="[]")
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class PromoCode(Base):
+    __tablename__ = "promo_codes"
+
+    code = Column(String(10), primary_key=True)
+    offer_label = Column(String(200), nullable=False, default="اشتراك مميز")
+    duration_days = Column(Integer, nullable=False, default=30)
+    max_uses = Column(Integer, nullable=False, default=1)
+    uses_count = Column(Integer, nullable=False, default=0)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class CodeRedemption(Base):
+    __tablename__ = "code_redemptions"
+
+    id = Column(String(36), primary_key=True, default=new_uuid)
+    code = Column(String(10), ForeignKey("promo_codes.code", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(String(128), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    redeemed_at = Column(DateTime(timezone=True), default=utcnow)
 
 
 class Project(Base):

@@ -1,9 +1,14 @@
 import {
+  AdminDocument,
+  AdminUser,
   AuthUser,
+  BillingStatus,
   Conversation,
   DocumentItem,
   GeneratedDocument,
   Project,
+  PromoCode,
+  SiteConfig,
   TeacherSettings,
 } from "@/types";
 
@@ -143,4 +148,42 @@ export const api = {
   getSettings: () => apiFetch<TeacherSettings>("/api/settings"),
   updateSettings: (data: Partial<TeacherSettings>) =>
     apiFetch<TeacherSettings>("/api/settings", { method: "PATCH", body: JSON.stringify(data) }),
+
+  // Billing & Public Config
+  publicBillingConfig: () => apiFetch<SiteConfig>("/api/billing/public-config"),
+  billingStatus: () => apiFetch<BillingStatus>("/api/billing/status"),
+  redeemCode: (code: string) =>
+    apiFetch<{ redeemed: boolean; offer_label: string; duration_days: number; plan: string; premium_expires_at: string }>(
+      "/api/billing/redeem",
+      { method: "POST", body: JSON.stringify({ code }) }
+    ),
+
+  // Admin
+  adminStats: () =>
+    apiFetch<{
+      total_users: number;
+      premium_users: number;
+      total_documents: number;
+      total_generated: number;
+      total_storage_bytes: number;
+      total_ai_requests: number;
+    }>("/api/admin/stats"),
+  adminUsers: () => apiFetch<AdminUser[]>("/api/admin/users"),
+  adminUpdateUser: (id: string, data: Record<string, unknown>) =>
+    apiFetch<{ updated: boolean }>(`/api/admin/users/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  adminDeleteUser: (id: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/admin/users/${id}`, { method: "DELETE" }),
+  adminDocuments: () => apiFetch<AdminDocument[]>("/api/admin/documents"),
+  adminDeleteDocument: (id: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/admin/documents/${id}`, { method: "DELETE" }),
+  adminGetConfig: () => apiFetch<SiteConfig>("/api/admin/config"),
+  adminUpdateConfig: (data: Partial<SiteConfig>) =>
+    apiFetch<SiteConfig>("/api/admin/config", { method: "PATCH", body: JSON.stringify(data) }),
+  adminListCodes: () => apiFetch<PromoCode[]>("/api/admin/codes"),
+  adminCreateCode: (data: { offer_label: string; duration_days: number; max_uses: number }) =>
+    apiFetch<PromoCode>("/api/admin/codes", { method: "POST", body: JSON.stringify(data) }),
+  adminUpdateCode: (code: string, data: Partial<PromoCode>) =>
+    apiFetch<{ updated: boolean }>(`/api/admin/codes/${code}`, { method: "PATCH", body: JSON.stringify(data) }),
+  adminDeleteCode: (code: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/admin/codes/${code}`, { method: "DELETE" }),
 };

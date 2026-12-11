@@ -17,6 +17,11 @@ class Settings(BaseSettings):
 
     GOOGLE_CLIENT_ID: str = ""
     AUTH_SECRET_KEY: str = "ab9arino-local-dev-secret-change-me"
+    ADMIN_EMAILS: str = ""
+
+    @property
+    def admin_emails_set(self) -> set[str]:
+        return {e.strip().lower() for e in self.ADMIN_EMAILS.split(",") if e.strip()}
 
     model_config = SettingsConfigDict(
         env_file=".env",

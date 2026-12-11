@@ -17,10 +17,13 @@ import {
   Globe,
   LogOut,
   Loader2,
+  Shield,
+  Crown,
 } from "lucide-react";
 import { useApp } from "./AppContext";
 import { Logo } from "./Logo";
 import { GoogleSignInGate } from "./GoogleSignInGate";
+import { WhatsAppBubble } from "./WhatsAppBubble";
 import { Lang } from "@/types";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -39,7 +42,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // Public frameless Pop-Art Landing Page at "/"
   if (pathname === "/") {
-    return <>{children}</>;
+    return (
+      <>
+        {children}
+        <WhatsAppBubble />
+      </>
+    );
   }
 
   if (authLoading) {
@@ -66,6 +74,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/favorites", label: t.navFavorites, icon: Star },
     { href: "/history", label: t.navHistory, icon: History },
     { href: "/settings", label: t.navSettings, icon: Settings },
+    ...(user?.is_admin
+      ? [{ href: "/admin", label: lang === "ar" ? "لوحة الإدارة" : "Admin Panel", icon: Shield }]
+      : []),
   ];
 
   const SidebarContent = (
@@ -135,7 +146,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </div>
               )}
               <div className="min-w-0">
-                <div className="text-xs font-extrabold text-[#0f0d0a] truncate">{user.name}</div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-extrabold text-[#0f0d0a] truncate">{user.name}</span>
+                  {user.plan === "premium" && (
+                    <Crown className="w-3.5 h-3.5 text-[#dc341e] shrink-0" />
+                  )}
+                </div>
                 <div className="text-[10px] font-semibold text-[#0f0d0a]/65 truncate">
                   {user.email}
                 </div>
@@ -222,6 +238,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">{children}</main>
       </div>
+      <WhatsAppBubble />
     </div>
   );
 }

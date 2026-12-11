@@ -16,6 +16,7 @@ from app.services.document_service import (
     validate_upload,
 )
 from app.services.embedding_service import embedding_service
+from app.services.usage_service import check_upload_limits
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
@@ -70,6 +71,7 @@ async def upload_document(
     user_id: str = Depends(get_user_id),
 ):
     content = await file.read()
+    check_upload_limits(db, user_id, len(content))
     try:
         safe_name, file_type = validate_upload(file.filename or "document.txt", content)
     except ValueError as exc:

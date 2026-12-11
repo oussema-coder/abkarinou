@@ -31,6 +31,8 @@ def google_login(payload: GoogleLoginRequest, db: Session = Depends(get_db)):
     except Exception as exc:
         raise HTTPException(status_code=401, detail=f"Google authentication failed: {exc}")
 
+    is_env_admin = info["email"].lower() in settings.admin_emails_set
+
     user = db.query(User).filter(User.id == info["id"]).first()
     if not user:
         user = User(
@@ -38,16 +40,22 @@ def google_login(payload: GoogleLoginRequest, db: Session = Depends(get_db)):
             email=info["email"],
             name=info["name"],
             picture=info["picture"],
+            is_admin=is_env_admin,
         )
         db.add(user)
     else:
         user.email = info["email"]
         user.name = info["name"]
         user.picture = info["picture"]
+        if is_env_admin:
+            user.is_admin = True
         user.last_login_at = datetime.now(timezone.utc)
 
     db.commit()
     db.refresh(user)
+
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="This account has been suspended by the administrator.")
 
     token = create_access_token(
         user_id=user.id,
@@ -62,6 +70,8 @@ def google_login(payload: GoogleLoginRequest, db: Session = Depends(get_db)):
             "email": user.email,
             "name": user.name,
             "picture": user.picture,
+            "is_admin": user.is_admin,
+            "plan": user.plan,
         },
     }
 
@@ -74,6 +84,8 @@ def get_me(user_id: str = Depends(get_user_id), db: Session = Depends(get_db)):
             "email": "local@ab9arino.app",
             "name": "المعلم (وضع محلي)",
             "picture": "",
+            "is_admin": True,
+            "plan": "premium",
             "google_auth_enabled": False,
         }
     user = db.query(User).filter(User.id == user_id).first()
@@ -84,5 +96,7 @@ def get_me(user_id: str = Depends(get_user_id), db: Session = Depends(get_db)):
         "email": user.email,
         "name": user.name,
         "picture": user.picture or "",
+        "is_admin": user.is_admin,
+        "plan": user.plan,
         "google_auth_enabled": True,
     }

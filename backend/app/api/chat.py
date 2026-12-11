@@ -15,6 +15,7 @@ from app.schemas.schemas import (
     TokenUsage,
 )
 from app.services.rag_service import answer_with_rag, stream_with_rag
+from app.services.usage_service import check_and_increment_ai_usage
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
@@ -174,6 +175,7 @@ def send_message(
     db: Session = Depends(get_db),
     user_id: str = Depends(get_user_id),
 ):
+    check_and_increment_ai_usage(db, user_id)
     conv = _get_or_create_conv(db, user_id, req)
     history = [{"role": m.role, "content": m.content} for m in conv.messages]
 
@@ -225,6 +227,7 @@ def stream_message(
     db: Session = Depends(get_db),
     user_id: str = Depends(get_user_id),
 ):
+    check_and_increment_ai_usage(db, user_id)
     conv = _get_or_create_conv(db, user_id, req)
     history = [{"role": m.role, "content": m.content} for m in conv.messages]
 

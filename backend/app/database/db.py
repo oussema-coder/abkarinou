@@ -22,5 +22,22 @@ def get_db():
 
 
 def init_db():
+    from sqlalchemy import text
     from app.models import models  # noqa: F401
     Base.metadata.create_all(bind=engine)
+    # Safe column migrations for existing SQLite databases
+    with engine.connect() as conn:
+        cols = {row[1] for row in conn.execute(text("PRAGMA table_info(users)"))}
+        alter_stmts = {
+            "plan": "ALTER TABLE users ADD COLUMN plan VARCHAR(20) NOT NULL DEFAULT 'free'",
+            "premium_expires_at": "ALTER TABLE users ADD COLUMN premium_expires_at DATETIME",
+            "is_active": "ALTER TABLE users ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1",
+            "is_admin": "ALTER TABLE users ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT 0",
+            "ai_requests_today": "ALTER TABLE users ADD COLUMN ai_requests_today INTEGER NOT NULL DEFAULT 0",
+            "ai_requests_total": "ALTER TABLE users ADD COLUMN ai_requests_total INTEGER NOT NULL DEFAULT 0",
+            "last_usage_date": "ALTER TABLE users ADD COLUMN last_usage_date VARCHAR(20)",
+        }
+        for col, stmt in alter_stmts.items():
+            if col not in cols:
+                conn.execute(text(stmt))
+        conn.commit()

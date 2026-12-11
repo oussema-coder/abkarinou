@@ -98,4 +98,74 @@ export interface AuthUser {
   email: string;
   name: string;
   picture?: string;
+  is_admin?: boolean;
+  plan?: "free" | "premium";
+}
+
+export interface WhatsAppNumber {
+  label: string;
+  number: string;
+}
+
+export interface BillingStatus {
+  plan: "free" | "premium";
+  is_admin: boolean;
+  ai_requests_today: number;
+  daily_ai_limit: number;
+  files_count: number;
+  max_files: number;
+  max_upload_mb: number;
+  premium_expires_at?: string | null;
+}
+
+export interface SiteConfig {
+  free_daily_ai_limit: number;
+  premium_daily_ai_limit: number;
+  free_max_files: number;
+  premium_max_files: number;
+  free_max_upload_mb: number;
+  premium_max_upload_mb: number;
+  premium_price_label: string;
+  whatsapp_numbers: WhatsAppNumber[];
+}
+
+export interface PromoCode {
+  code: string;
+  offer_label: string;
+  duration_days: number;
+  max_uses: number;
+  uses_count: number;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  name: string;
+  picture?: string | null;
+  plan: "free" | "premium";
+  premium_expires_at?: string | null;
+  is_active: boolean;
+  is_admin: boolean;
+  ai_requests_today: number;
+  ai_requests_total: number;
+  doc_count: number;
+  storage_bytes: number;
+  created_at: string;
+  last_login_at: string;
+}
+
+export interface AdminDocument {
+  id: string;
+  user_id: string;
+  owner_email: string;
+  title: string;
+  filename: string;
+  file_type: string;
+  file_size: number;
+  status: string;
+  chunk_count: number;
+  page_count: number;
+  created_at: string;
 }

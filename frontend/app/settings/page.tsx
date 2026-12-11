@@ -1,11 +1,11 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Settings as SettingsIcon, Check } from "lucide-react";
+import { Settings as SettingsIcon, Check, Crown, Ticket } from "lucide-react";
 import { useApp } from "@/components/AppContext";
 import { api } from "@/lib/api";
 import { GRADES_TUNISIAN, SUBJECTS } from "@/lib/constants";
-import { Lang } from "@/types";
+import { BillingStatus, Lang } from "@/types";
 
 export default function SettingsPage() {
   const { lang, t, settings, updateSettings } = useApp();
@@ -15,7 +15,17 @@ export default function SettingsPage() {
   const [defaultSubject, setDefaultSubject] = useState(settings?.default_subject || SUBJECTS[0][lang]);
   const [saved, setSaved] = useState(false);
 
+  const [billing, setBilling] = useState<BillingStatus | null>(null);
+  const [promoInput, setPromoInput] = useState("");
+  const [redeemMsg, setRedeemMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [redeeming, setRedeeming] = useState(false);
+
+  const loadBilling = () => {
+    api.billingStatus().then(setBilling).catch(() => {});
+  };
+
   useEffect(() => {
+    loadBilling();
     api
       .models()
       .then((res) => {
@@ -43,8 +53,32 @@ export default function SettingsPage() {
     setTimeout(() => setSaved(false), 2000);
   };
 
+  const handleRedeem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = promoInput.trim().toUpperCase();
+    if (cleaned.length !== 10) {
+      setRedeemMsg({ ok: false, text: "يجب أن يتكون الكود من 10 أحرف/أرقام." });
+      return;
+    }
+    setRedeeming(true);
+    setRedeemMsg(null);
+    try {
+      const res = await api.redeemCode(cleaned);
+      setRedeemMsg({
+        ok: true,
+        text: `تم تفعيل "${res.offer_label}" لمدة ${res.duration_days} يوماً بنجاح!`,
+      });
+      setPromoInput("");
+      loadBilling();
+    } catch (err) {
+      setRedeemMsg({ ok: false, text: err instanceof Error ? err.message : "فشل التفعيل" });
+    } finally {
+      setRedeeming(false);
+    }
+  };
+
   return (
-    <div className="max-w-2xl space-y-6">
+    <div className="max-w-3xl space-y-6">
       <div className="bg-white comic-panel rounded-xl p-5 flex items-center gap-3">
         <div className="w-10 h-10 rounded-xl bg-[#ffc900] border-2 border-[#0f0d0a] flex items-center justify-center">
           <SettingsIcon className="w-5 h-5" />
@@ -52,6 +86,104 @@ export default function SettingsPage() {
         <h1 className="text-2xl font-extrabold text-[#0f0d0a]">{t.navSettings}</h1>
       </div>
 
+      {/* Subscription & Promo Code Card */}
+      {billing && (
+        <div className="rounded-xl bg-white comic-panel p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b-[3px] border-[#0f0d0a]">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-[#ffc900] border-2 border-[#0f0d0a] flex items-center justify-center">
+                <Crown className="w-5 h-5 text-[#dc341e]" />
+              </div>
+              <div>
+                <h2 className="text-base font-extrabold">
+                  {lang === "ar" ? "خطتك الحالية وحدود الاستخدام" : "Your Plan & Usage Limits"}
+                </h2>
+                <p className="text-xs font-bold text-[#0f0d0a]/70">
+                  {billing.plan === "premium" && billing.premium_expires_at
+                    ? `ينتهي في: ${new Date(billing.premium_expires_at).toLocaleDateString()}`
+                    : lang === "ar"
+                    ? "تواصل عبر واتساب للحصول على كود التفعيل المميز"
+                    : "Contact us via WhatsApp to get a Premium activation code"}
+                </p>
+              </div>
+            </div>
+            <span
+              className={`px-3 py-1 rounded-full border-2 border-[#0f0d0a] text-xs font-extrabold uppercase ${
+                billing.plan === "premium" ? "bg-[#ffc900] text-[#0f0d0a]" : "bg-[#f6f1e6] text-[#0f0d0a]"
+              }`}
+            >
+              {billing.plan === "premium" ? "PREMIUM • مميز" : "FREE • مجاني"}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="p-3.5 rounded-xl bg-[#f6f1e6] border-2 border-[#0f0d0a]">
+              <div className="text-xs font-bold text-[#0f0d0a]/70">
+                {lang === "ar" ? "طلبات الذكاء اليوم" : "AI Requests Today"}
+              </div>
+              <div className="font-display text-xl text-[#1e40c9] mt-1">
+                {billing.ai_requests_today} / {billing.daily_ai_limit}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-[#f6f1e6] border-2 border-[#0f0d0a]">
+              <div className="text-xs font-bold text-[#0f0d0a]/70">
+                {lang === "ar" ? "الملفات المرفوعة" : "Uploaded Files"}
+              </div>
+              <div className="font-display text-xl text-[#dc341e] mt-1">
+                {billing.files_count} / {billing.max_files}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-[#f6f1e6] border-2 border-[#0f0d0a]">
+              <div className="text-xs font-bold text-[#0f0d0a]/70">
+                {lang === "ar" ? "الحد الأقصى لحجم الملف" : "Max Upload Size"}
+              </div>
+              <div className="font-display text-xl text-[#0f0d0a] mt-1">
+                {billing.max_upload_mb} MB
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={handleRedeem} className="pt-2 space-y-2.5">
+            <label className="block text-xs font-extrabold flex items-center gap-1.5">
+              <Ticket className="w-4 h-4 text-[#dc341e]" />
+              <span>
+                {lang === "ar"
+                  ? "تفعيل كود الاشتراك المميز (10 أحرف/أرقام)"
+                  : "Redeem 10-Character Premium Activation Code"}
+              </span>
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <input
+                type="text"
+                maxLength={10}
+                value={promoInput}
+                onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                placeholder="AB9K7M2P4Q"
+                dir="ltr"
+                className="flex-1 rounded-xl border-2 border-[#0f0d0a] bg-[#f6f1e6] px-4 py-2.5 text-sm font-display tracking-widest uppercase"
+              />
+              <button
+                type="submit"
+                disabled={redeeming}
+                className="comic-btn px-6 py-2.5 rounded-xl bg-[#dc341e] text-white text-sm font-extrabold disabled:opacity-50"
+              >
+                {redeeming ? "..." : lang === "ar" ? "تفعيل الكود" : "Activate Code"}
+              </button>
+            </div>
+            {redeemMsg && (
+              <div
+                className={`p-3 rounded-xl border-2 border-[#0f0d0a] text-xs font-extrabold ${
+                  redeemMsg.ok ? "bg-[#ffc900] text-[#0f0d0a]" : "bg-[#dc341e] text-white"
+                }`}
+              >
+                {redeemMsg.text}
+              </div>
+            )}
+          </form>
+        </div>
+      )}
+
+      {/* Teacher Preferences */}
       <form onSubmit={handleSave} className="rounded-xl bg-white comic-panel p-6 space-y-5">
         <div>
           <label className="block text-sm font-extrabold mb-1.5">
