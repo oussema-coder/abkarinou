@@ -65,7 +65,10 @@ class Settings(BaseSettings):
 
     @property
     def allowed_origins_list(self) -> List[str]:
-        return [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
+        origins = [o.strip().rstrip("/") for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
+        if "https://abkarinou.vercel.app" not in origins:
+            origins.append("https://abkarinou.vercel.app")
+        return origins
 
     @property
     def max_upload_bytes(self) -> int:
