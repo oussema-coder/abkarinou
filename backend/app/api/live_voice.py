@@ -139,13 +139,16 @@ async def live_voice_ws(websocket: WebSocket):
 
     candidate_models = [
         settings.GEMINI_LIVE_MODEL,
+        "gemini-3.1-flash-live-preview",
         "gemini-2.5-flash-native-audio-preview-12-2025",
-        "gemini-2.0-flash-live-001",
     ]
     # Deduplicate preserving order
     models_to_try = list(dict.fromkeys(m for m in candidate_models if m))
 
-    client = genai.Client(api_key=settings.GEMINI_API_KEY)
+    client = genai.Client(
+        api_key=settings.GEMINI_API_KEY,
+        http_options={"api_version": "v1alpha"},
+    )
     session_start = time.monotonic()
     last_billed_at = session_start
     stop_event = asyncio.Event()

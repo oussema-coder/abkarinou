@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-3.5-flash"
-    GEMINI_LIVE_MODEL: str = "gemini-3-flash-live"
+    GEMINI_LIVE_MODEL: str = "gemini-3.1-flash-live-preview"
     GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
 
     STORAGE_DIR: str = "../storage"
