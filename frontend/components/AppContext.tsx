@@ -33,9 +33,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [googleAuthEnabled, setGoogleAuthEnabled] = useState(false);
   const [googleClientId, setGoogleClientId] = useState(
     process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || ""
+  );
+  const [googleAuthEnabled, setGoogleAuthEnabled] = useState(
+    Boolean(process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID)
   );
 
   const dir: "rtl" | "ltr" = lang === "ar" ? "rtl" : "ltr";
