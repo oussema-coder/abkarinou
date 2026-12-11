@@ -9,8 +9,6 @@ import { BillingStatus, Lang } from "@/types";
 
 export default function SettingsPage() {
   const { lang, t, settings, updateSettings } = useApp();
-  const [models, setModels] = useState<string[]>([]);
-  const [preferredModel, setPreferredModel] = useState(settings?.preferred_model || "gemini-3.5-flash");
   const [defaultGrade, setDefaultGrade] = useState(settings?.default_grade || GRADES_TUNISIAN[3][lang]);
   const [defaultSubject, setDefaultSubject] = useState(settings?.default_subject || SUBJECTS[0][lang]);
   const [saved, setSaved] = useState(false);
@@ -26,17 +24,10 @@ export default function SettingsPage() {
 
   useEffect(() => {
     loadBilling();
-    api
-      .models()
-      .then((res) => {
-        if (res.models.length > 0) setModels(res.models);
-      })
-      .catch(() => {});
   }, []);
 
   useEffect(() => {
     if (settings) {
-      setPreferredModel(settings.preferred_model);
       setDefaultGrade(settings.default_grade);
       setDefaultSubject(settings.default_subject);
     }
@@ -45,7 +36,6 @@ export default function SettingsPage() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     await updateSettings({
-      preferred_model: preferredModel,
       default_grade: defaultGrade,
       default_subject: defaultSubject,
     });
@@ -200,23 +190,6 @@ export default function SettingsPage() {
             <option value="ar">العربية (RTL)</option>
             <option value="fr">Français (LTR)</option>
             <option value="en">English (LTR)</option>
-          </select>
-        </div>
-
-        <div>
-          <label className="block text-sm font-extrabold mb-1.5">
-            {lang === "ar" ? "نموذج Gemini المفضل" : "Preferred Gemini Model"}
-          </label>
-          <select
-            value={preferredModel}
-            onChange={(e) => setPreferredModel(e.target.value)}
-            className="w-full rounded-xl border-2 border-[#0f0d0a] bg-[#f6f1e6] px-3 py-2.5 text-sm font-bold"
-          >
-            {(models.length > 0 ? models : ["gemini-3.5-flash", "gemini-3.5-flash-lite"]).map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
           </select>
         </div>
 

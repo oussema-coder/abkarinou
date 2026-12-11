@@ -120,6 +120,7 @@ export default function AdminPage() {
     e.preventDefault();
     if (!config) return;
     await api.adminUpdateConfig(config);
+    window.dispatchEvent(new Event("ab9arino-config-updated"));
     setConfigSaved(true);
     setTimeout(() => setConfigSaved(false), 2000);
   };
