@@ -1,3 +1,4 @@
+import ipaddress
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -9,7 +10,16 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_user_id
 from app.core.config import settings
 from app.database.db import get_db
-from app.models.models import Document, GeneratedDocument, PromoCode, SiteConfig, User
+from app.models.models import (
+    BlockedIp,
+    Document,
+    GeneratedDocument,
+    PromoCode,
+    SecurityEvent,
+    SiteConfig,
+    User,
+    UserIpLog,
+)
 from app.services.embedding_service import embedding_service
 from app.services.usage_service import generate_10_char_code, get_or_create_site_config
 
@@ -119,6 +129,8 @@ def list_all_users(
             "credits_used_total": round(u.credits_used_total, 2),
             "doc_count": int(doc_counts.get(u.id, 0)),
             "storage_bytes": int(storage_sums.get(u.id, 0)),
+            "signup_ip": u.signup_ip,
+            "last_ip": u.last_ip,
             "created_at": u.created_at,
             "last_login_at": u.last_login_at,
         }
@@ -361,3 +373,169 @@ def delete_promo_code(
     db.delete(promo)
     db.commit()
     return {"deleted": True, "code": promo.code}
+
+
+class BlockIpRequest(BaseModel):
+    ip_address: str = Field(..., min_length=3, max_length=64)
+    reason: str = Field(default="تعدد الحسابات من نفس عنوان IP أو نشاط مشبوه", max_length=300)
+    suspend_accounts: bool = False
+
+
+@router.get("/security/overview")
+def get_security_overview(
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    blocked_rows = db.query(BlockedIp).order_by(BlockedIp.blocked_at.desc()).all()
+    blocked_set = {b.ip_address for b in blocked_rows}
+
+    # Find all IPs with >= 2 distinct user accounts
+    ip_groups = (
+        db.query(
+            UserIpLog.ip_address,
+            func.count(func.distinct(UserIpLog.user_id)).label("account_count"),
+            func.sum(UserIpLog.hit_count).label("total_hits"),
+            func.max(UserIpLog.last_seen_at).label("last_seen_at"),
+        )
+        .group_by(UserIpLog.ip_address)
+        .having(func.count(func.distinct(UserIpLog.user_id)) >= 2)
+        .order_by(func.count(func.distinct(UserIpLog.user_id)).desc(), func.max(UserIpLog.last_seen_at).desc())
+        .all()
+    )
+
+    multi_account_ips = []
+    for row in ip_groups:
+        logs = (
+            db.query(UserIpLog, User)
+            .join(User, User.id == UserIpLog.user_id)
+            .filter(UserIpLog.ip_address == row.ip_address)
+            .order_by(UserIpLog.last_seen_at.desc())
+            .all()
+        )
+        accounts = [
+            {
+                "user_id": u.id,
+                "email": u.email,
+                "name": u.name,
+                "plan": u.plan,
+                "is_active": u.is_active,
+                "is_admin": u.is_admin,
+                "hit_count": log.hit_count,
+                "last_seen_at": log.last_seen_at,
+            }
+            for log, u in logs
+        ]
+        multi_account_ips.append(
+            {
+                "ip_address": row.ip_address,
+                "account_count": int(row.account_count),
+                "total_hits": int(row.total_hits or 0),
+                "last_seen_at": row.last_seen_at,
+                "is_blocked": row.ip_address in blocked_set,
+                "accounts": accounts,
+            }
+        )
+
+    events = db.query(SecurityEvent).order_by(SecurityEvent.created_at.desc()).limit(100).all()
+    user_map = {
+        u.id: u.email
+        for u in db.query(User.id, User.email).all()
+    }
+
+    return {
+        "multi_account_ips": multi_account_ips,
+        "blocked_ips": [
+            {
+                "ip_address": b.ip_address,
+                "reason": b.reason,
+                "blocked_by": b.blocked_by,
+                "blocked_at": b.blocked_at,
+            }
+            for b in blocked_rows
+        ],
+        "security_events": [
+            {
+                "id": ev.id,
+                "event_type": ev.event_type,
+                "severity": ev.severity,
+                "user_id": ev.user_id,
+                "user_email": user_map.get(ev.user_id) if ev.user_id else None,
+                "ip_address": ev.ip_address,
+                "details": json.loads(ev.details_json or "{}"),
+                "resolved": ev.resolved,
+                "created_at": ev.created_at,
+            }
+            for ev in events
+        ],
+    }
+
+
+@router.post("/security/block-ip")
+def block_ip_address(
+    payload: BlockIpRequest,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    try:
+        normalized_ip = str(ipaddress.ip_address(payload.ip_address.strip()))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="عنوان IP غير صالح.")
+
+    existing = db.query(BlockedIp).filter(BlockedIp.ip_address == normalized_ip).first()
+    if existing:
+        existing.reason = payload.reason.strip() or existing.reason
+        existing.blocked_by = admin.email
+        existing.blocked_at = datetime.now(timezone.utc)
+    else:
+        db.add(
+            BlockedIp(
+                ip_address=normalized_ip,
+                reason=payload.reason.strip() or "Blocked by administrator",
+                blocked_by=admin.email,
+            )
+        )
+
+    suspended_count = 0
+    if payload.suspend_accounts:
+        logs = db.query(UserIpLog).filter(UserIpLog.ip_address == normalized_ip).all()
+        uid_set = {l.user_id for l in logs}
+        for uid in uid_set:
+            u = db.query(User).filter(User.id == uid).first()
+            if u and not u.is_admin and u.is_active:
+                u.is_active = False
+                suspended_count += 1
+
+    db.commit()
+    return {
+        "blocked": True,
+        "ip_address": normalized_ip,
+        "suspended_accounts": suspended_count,
+    }
+
+
+@router.delete("/security/block-ip/{ip_address:path}")
+def unblock_ip_address(
+    ip_address: str,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.query(BlockedIp).filter(BlockedIp.ip_address == ip_address.strip()).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="IP address is not in blocklist")
+    db.delete(row)
+    db.commit()
+    return {"unblocked": True, "ip_address": ip_address.strip()}
+
+
+@router.post("/security/events/{event_id}/resolve")
+def resolve_security_event(
+    event_id: str,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    ev = db.query(SecurityEvent).filter(SecurityEvent.id == event_id).first()
+    if not ev:
+        raise HTTPException(status_code=404, detail="Security event not found")
+    ev.resolved = True
+    db.commit()
+    return {"resolved": True, "id": event_id}

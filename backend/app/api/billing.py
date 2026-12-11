@@ -1,11 +1,12 @@
 import json
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from app.api.deps import get_user_id
 from app.database.db import get_db
 from app.models.models import CodeRedemption, Document, PromoCode, User
+from app.services.security_service import check_rate_limit, extract_client_ip, log_security_event
 from app.services.usage_service import get_effective_plan, get_or_create_site_config
 
 router = APIRouter(prefix="/api/billing", tags=["billing"])
@@ -82,11 +83,31 @@ def get_my_billing_status(
 @router.post("/redeem")
 def redeem_promo_code(
     payload: RedeemRequest,
+    request: Request,
     user_id: str = Depends(get_user_id),
     db: Session = Depends(get_db),
 ):
     if user_id == "default_teacher":
         raise HTTPException(status_code=400, detail="Sign in with Gmail to redeem activation codes.")
+
+    client_ip = extract_client_ip(request)
+    try:
+        check_rate_limit(
+            f"redeem:{user_id}:{client_ip}",
+            max_requests=5,
+            window_seconds=300,
+            detail="محاولات كثيرة جداً لإدخال الكود. يرجى الانتظار 5 دقائق.",
+        )
+    except HTTPException:
+        log_security_event(
+            db,
+            event_type="promo_bruteforce",
+            severity="medium",
+            user_id=user_id,
+            ip_address=client_ip,
+            details={"reason": "Too many promo code redemption attempts"},
+        )
+        raise
 
     code_str = payload.code.strip().upper()
     promo = db.query(PromoCode).filter(PromoCode.code == code_str).first()

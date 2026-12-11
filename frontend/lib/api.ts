@@ -8,6 +8,7 @@ import {
   GeneratedDocument,
   Project,
   PromoCode,
+  SecurityOverview,
   SiteConfig,
   TeacherSettings,
 } from "@/types";
@@ -186,4 +187,18 @@ export const api = {
     apiFetch<{ updated: boolean }>(`/api/admin/codes/${code}`, { method: "PATCH", body: JSON.stringify(data) }),
   adminDeleteCode: (code: string) =>
     apiFetch<{ deleted: boolean }>(`/api/admin/codes/${code}`, { method: "DELETE" }),
+  adminSecurityOverview: () => apiFetch<SecurityOverview>("/api/admin/security/overview"),
+  adminBlockIp: (data: { ip_address: string; reason: string; suspend_accounts?: boolean }) =>
+    apiFetch<{ blocked: boolean; ip_address: string; suspended_accounts: number }>(
+      "/api/admin/security/block-ip",
+      { method: "POST", body: JSON.stringify(data) }
+    ),
+  adminUnblockIp: (ip: string) =>
+    apiFetch<{ unblocked: boolean }>(`/api/admin/security/block-ip/${encodeURIComponent(ip)}`, {
+      method: "DELETE",
+    }),
+  adminResolveSecurityEvent: (id: string) =>
+    apiFetch<{ resolved: boolean }>(`/api/admin/security/events/${id}/resolve`, {
+      method: "POST",
+    }),
 };

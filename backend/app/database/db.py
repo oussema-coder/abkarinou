@@ -39,7 +39,10 @@ def init_db():
             "tokens_total": "ALTER TABLE users ADD COLUMN tokens_total INTEGER NOT NULL DEFAULT 0",
             "credits_used_today": "ALTER TABLE users ADD COLUMN credits_used_today FLOAT NOT NULL DEFAULT 0.0",
             "credits_used_total": "ALTER TABLE users ADD COLUMN credits_used_total FLOAT NOT NULL DEFAULT 0.0",
+            "reserved_credits": "ALTER TABLE users ADD COLUMN reserved_credits FLOAT NOT NULL DEFAULT 0.0",
             "last_usage_date": "ALTER TABLE users ADD COLUMN last_usage_date VARCHAR(20)",
+            "signup_ip": "ALTER TABLE users ADD COLUMN signup_ip VARCHAR(64)",
+            "last_ip": "ALTER TABLE users ADD COLUMN last_ip VARCHAR(64)",
         }
         for col, stmt in alter_stmts.items():
             if col not in cols:

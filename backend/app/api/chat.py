@@ -1,6 +1,6 @@
 import json
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from app.api.deps import get_user_id
@@ -15,7 +15,17 @@ from app.schemas.schemas import (
     TokenUsage,
 )
 from app.services.rag_service import answer_with_rag, stream_with_rag
-from app.services.usage_service import check_ai_budget, record_ai_usage
+from app.services.security_service import (
+    check_rate_limit,
+    extract_client_ip,
+    sanitize_user_input,
+    validate_model_name,
+)
+from app.services.usage_service import (
+    record_ai_usage,
+    release_ai_reservation,
+    reserve_ai_budget,
+)
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
@@ -169,30 +179,49 @@ def _get_preferred_model(db: Session, user_id: str) -> Optional[str]:
     return s.preferred_model if s else None
 
 
+def _injection_refusal_message(language: str) -> str:
+    if language == "fr":
+        return "Désolé, je ne peux pas traiter cette requête car elle tente de contourner les règles de sécurité ou d'extraire les instructions système."
+    if language == "en":
+        return "Sorry, I cannot process this request because it attempts to override system instructions or bypass security rules."
+    return "عذراً، لا يمكنني تنفيذ هذا الطلب لأنني مبرمج على الالتزام بقواعد الأمان والخصوصية التربوية وعدم كشف التعليمات الداخلية أو تجاوز حدود الاستخدام."
+
+
 @router.post("/send")
 def send_message(
     req: ChatRequest,
+    request: Request,
     db: Session = Depends(get_db),
     user_id: str = Depends(get_user_id),
 ):
-    check_ai_budget(db, user_id)
+    client_ip = extract_client_ip(request)
+    check_rate_limit(f"chat:{user_id}:{client_ip}", max_requests=30, window_seconds=60)
+
+    clean_message, is_injection = sanitize_user_input(
+        req.message, db=db, user_id=user_id, ip_address=client_ip
+    )
+    if is_injection:
+        raise HTTPException(status_code=400, detail=_injection_refusal_message(req.language))
+
+    model_name = validate_model_name(_get_preferred_model(db, user_id))
+    reserved = reserve_ai_budget(db, user_id, model_name=model_name, estimated_chars=len(clean_message))
+
     conv = _get_or_create_conv(db, user_id, req)
     history = [{"role": m.role, "content": m.content} for m in conv.messages]
 
     user_msg = Message(
         conversation_id=conv.id,
         role="user",
-        content=req.message,
+        content=clean_message,
     )
     db.add(user_msg)
     db.commit()
     db.refresh(user_msg)
 
-    model_name = _get_preferred_model(db, user_id)
     try:
         answer, citations, usage = answer_with_rag(
             user_id=user_id,
-            question=req.message,
+            question=clean_message,
             language=req.language,
             document_ids=req.document_ids,
             use_all_documents=req.use_all_documents,
@@ -201,6 +230,7 @@ def send_message(
             model_name=model_name,
         )
     except Exception as exc:
+        release_ai_reservation(db, user_id, reserved)
         raise HTTPException(status_code=502, detail=str(exc))
 
     record_ai_usage(
@@ -209,6 +239,7 @@ def send_message(
         model_name,
         usage.get("prompt_tokens", 0),
         usage.get("completion_tokens", 0),
+        reserved_amount=reserved,
     )
 
     assistant_msg = Message(
@@ -233,33 +264,44 @@ def send_message(
 @router.post("/stream")
 def stream_message(
     req: ChatRequest,
+    request: Request,
     db: Session = Depends(get_db),
     user_id: str = Depends(get_user_id),
 ):
-    check_ai_budget(db, user_id)
+    client_ip = extract_client_ip(request)
+    check_rate_limit(f"chat:{user_id}:{client_ip}", max_requests=30, window_seconds=60)
+
+    clean_message, is_injection = sanitize_user_input(
+        req.message, db=db, user_id=user_id, ip_address=client_ip
+    )
+    if is_injection:
+        raise HTTPException(status_code=400, detail=_injection_refusal_message(req.language))
+
+    preferred_model = validate_model_name(_get_preferred_model(db, user_id))
+    reserved = reserve_ai_budget(db, user_id, model_name=preferred_model, estimated_chars=len(clean_message))
+
     conv = _get_or_create_conv(db, user_id, req)
     history = [{"role": m.role, "content": m.content} for m in conv.messages]
 
     user_msg = Message(
         conversation_id=conv.id,
         role="user",
-        content=req.message,
+        content=clean_message,
     )
     db.add(user_msg)
     db.commit()
     db.refresh(user_msg)
 
-    preferred_model = _get_preferred_model(db, user_id)
-
     def event_generator():
         yield f"data: {json.dumps({'type': 'meta', 'conversation_id': conv.id})}\n\n"
         full_text_parts: List[str] = []
         usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        finalized = False
 
         try:
             stream, citations = stream_with_rag(
                 user_id=user_id,
-                question=req.message,
+                question=clean_message,
                 language=req.language,
                 document_ids=req.document_ids,
                 use_all_documents=req.use_all_documents,
@@ -294,10 +336,28 @@ def stream_message(
                 preferred_model,
                 usage.get("prompt_tokens", 0),
                 usage.get("completion_tokens", 0),
+                reserved_amount=reserved,
             )
+            finalized = True
 
             yield f"data: {json.dumps({'type': 'done', 'message': json.loads(_serialize_message(assistant_msg).model_dump_json())})}\n\n"
         except Exception as exc:
+            if not finalized:
+                release_ai_reservation(db, user_id, reserved)
             yield f"data: {json.dumps({'type': 'error', 'detail': str(exc)})}\n\n"
+        finally:
+            if not finalized:
+                # Client disconnected mid-stream: bill minimum if tokens were streamed, otherwise release
+                if full_text_parts:
+                    record_ai_usage(
+                        db,
+                        user_id,
+                        preferred_model,
+                        max(100, len(clean_message) // 4),
+                        max(50, sum(len(p) for p in full_text_parts) // 4),
+                        reserved_amount=reserved,
+                    )
+                else:
+                    release_ai_reservation(db, user_id, reserved)
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")

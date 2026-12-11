@@ -30,9 +30,46 @@ class User(Base):
     tokens_total = Column(Integer, nullable=False, default=0)
     credits_used_today = Column(Float, nullable=False, default=0.0)
     credits_used_total = Column(Float, nullable=False, default=0.0)
+    reserved_credits = Column(Float, nullable=False, default=0.0)
     last_usage_date = Column(String(20), nullable=True)
+    signup_ip = Column(String(64), nullable=True)
+    last_ip = Column(String(64), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
     last_login_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class UserIpLog(Base):
+    __tablename__ = "user_ip_logs"
+
+    id = Column(String(36), primary_key=True, default=new_uuid)
+    user_id = Column(String(128), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    ip_address = Column(String(64), nullable=False, index=True)
+    user_agent = Column(String(300), nullable=True)
+    hit_count = Column(Integer, nullable=False, default=1)
+    first_seen_at = Column(DateTime(timezone=True), default=utcnow)
+    last_seen_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class BlockedIp(Base):
+    __tablename__ = "blocked_ips"
+
+    ip_address = Column(String(64), primary_key=True)
+    reason = Column(String(300), nullable=False, default="Blocked by administrator")
+    blocked_by = Column(String(128), nullable=True)
+    blocked_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class SecurityEvent(Base):
+    __tablename__ = "security_events"
+
+    id = Column(String(36), primary_key=True, default=new_uuid)
+    event_type = Column(String(64), nullable=False, index=True)  # prompt_injection | multi_account_ip | rate_limit | promo_bruteforce | blocked_ip_hit | usage_bypass_attempt
+    severity = Column(String(20), nullable=False, default="medium")  # low | medium | high | critical
+    user_id = Column(String(128), nullable=True, index=True)
+    ip_address = Column(String(64), nullable=True, index=True)
+    details_json = Column(Text, nullable=False, default="{}")
+    resolved = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
 
 class SiteConfig(Base):

@@ -1,9 +1,11 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from app.api import admin, auth, billing, chat, documents, generator, projects
 from app.core.config import settings
-from app.database.db import init_db
+from app.database.db import SessionLocal, init_db
 from app.services.gemini_service import gemini_service
+from app.services.security_service import extract_client_ip, is_ip_blocked
 
 app = FastAPI(
     title="Ab9arino (عبقرينو) API",
@@ -19,6 +21,33 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def security_and_ip_middleware(request: Request, call_next):
+    path = request.url.path
+    if path.startswith("/api/") and path != "/api/health" and request.method != "OPTIONS":
+        client_ip = extract_client_ip(request)
+        if client_ip:
+            db = SessionLocal()
+            try:
+                blocked = is_ip_blocked(db, client_ip)
+                if blocked:
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": f"تم حظر عنوان IP الخاص بك من قبل الإدارة. ({blocked.reason})"},
+                    )
+            finally:
+                db.close()
+
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if path.startswith("/api/auth") or path.startswith("/api/admin"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.on_event("startup")

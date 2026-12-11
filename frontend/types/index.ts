@@ -177,3 +177,46 @@ export interface AdminDocument {
   page_count: number;
   created_at: string;
 }
+
+export interface MultiAccountIpAlert {
+  ip_address: string;
+  account_count: number;
+  total_hits: number;
+  last_seen_at: string | null;
+  is_blocked: boolean;
+  accounts: {
+    user_id: string;
+    email: string;
+    name: string;
+    plan: string;
+    is_active: boolean;
+    is_admin: boolean;
+    hit_count: number;
+    last_seen_at: string | null;
+  }[];
+}
+
+export interface BlockedIpEntry {
+  ip_address: string;
+  reason: string;
+  blocked_by: string | null;
+  blocked_at: string;
+}
+
+export interface SecurityEventEntry {
+  id: string;
+  event_type: string;
+  severity: string;
+  user_id: string | null;
+  user_email: string | null;
+  ip_address: string | null;
+  details: Record<string, unknown>;
+  resolved: boolean;
+  created_at: string;
+}
+
+export interface SecurityOverview {
+  multi_account_ips: MultiAccountIpAlert[];
+  blocked_ips: BlockedIpEntry[];
+  security_events: SecurityEventEntry[];
+}

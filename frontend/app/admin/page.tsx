@@ -15,12 +15,21 @@ import {
   Ban,
   CheckCircle2,
   RefreshCw,
+  AlertTriangle,
+  ShieldAlert,
 } from "lucide-react";
 import { useApp } from "@/components/AppContext";
 import { api } from "@/lib/api";
-import { AdminDocument, AdminUser, PromoCode, SiteConfig, WhatsAppNumber } from "@/types";
+import {
+  AdminDocument,
+  AdminUser,
+  PromoCode,
+  SecurityOverview,
+  SiteConfig,
+  WhatsAppNumber,
+} from "@/types";
 
-type AdminTab = "users" | "files" | "codes" | "config";
+type AdminTab = "users" | "files" | "codes" | "security" | "config";
 
 export default function AdminPage() {
   const { user } = useApp();
@@ -38,6 +47,9 @@ export default function AdminPage() {
   const [docs, setDocs] = useState<AdminDocument[]>([]);
   const [codes, setCodes] = useState<PromoCode[]>([]);
   const [config, setConfig] = useState<SiteConfig | null>(null);
+  const [security, setSecurity] = useState<SecurityOverview | null>(null);
+  const [manualBlockIp, setManualBlockIp] = useState("");
+  const [manualBlockReason, setManualBlockReason] = useState("تعدد الحسابات أو نشاط مشبوه");
 
   // New promo code form
   const [offerLabel, setOfferLabel] = useState("عرض الثلاثي - اشتراك مميز");
@@ -52,18 +64,20 @@ export default function AdminPage() {
 
   const loadAll = async () => {
     try {
-      const [s, u, d, c, cfg] = await Promise.all([
+      const [s, u, d, c, cfg, sec] = await Promise.all([
         api.adminStats(),
         api.adminUsers(),
         api.adminDocuments(),
         api.adminListCodes(),
         api.adminGetConfig(),
+        api.adminSecurityOverview(),
       ]);
       setStats(s);
       setUsers(u);
       setDocs(d);
       setCodes(c);
       setConfig(cfg);
+      setSecurity(sec);
     } catch {
       // handled by access gate
     }
@@ -177,6 +191,11 @@ export default function AdminPage() {
           { id: "users", label: "المستخدمون", icon: Users },
           { id: "files", label: "كل الملفات", icon: FileText },
           { id: "codes", label: "أكواد التفعيل (10 أحرف)", icon: Ticket },
+          {
+            id: "security",
+            label: `الأمان وتنبيهات IP (${security?.multi_account_ips.length || 0})`,
+            icon: ShieldAlert,
+          },
           { id: "config", label: "الإعدادات والواتساب", icon: Sliders },
         ].map((item) => {
           const Icon = item.icon;
@@ -589,6 +608,270 @@ export default function AdminPage() {
             <span>{configSaved ? "تم حفظ الإعدادات" : "حفظ كل الإعدادات"}</span>
           </button>
         </form>
+      )}
+
+      {/* TAB 5: SECURITY & IP ALERTS */}
+      {tab === "security" && security && (
+        <div className="space-y-6">
+          {/* Same-IP Multiple Account Alerts */}
+          <div className="bg-white comic-panel rounded-xl p-5 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 text-[#dc341e]" />
+                <h2 className="text-base font-extrabold">
+                  تنبيهات تعدد الحسابات من نفس عنوان IP ({security.multi_account_ips.length})
+                </h2>
+              </div>
+              <span className="text-[11px] font-bold text-[#0f0d0a]/70">
+                يتم تنبيهك تلقائياً عند تسجيل دخول حسابين أو أكثر من نفس عنوان IP
+              </span>
+            </div>
+
+            {security.multi_account_ips.length === 0 ? (
+              <div className="p-4 rounded-xl bg-[#f6f1e6] border-2 border-[#0f0d0a] text-xs font-bold text-[#0f0d0a]/75">
+                لا توجد تنبيهات تعدد حسابات على نفس IP حالياً.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {security.multi_account_ips.map((alert) => (
+                  <div
+                    key={alert.ip_address}
+                    className={`p-4 rounded-xl border-[3px] border-[#0f0d0a] ${
+                      alert.is_blocked ? "bg-red-50" : "bg-[#ffc900]/20"
+                    } space-y-3`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <span
+                          dir="ltr"
+                          className="px-3 py-1 rounded-lg bg-[#0f0d0a] text-[#ffc900] font-mono text-xs font-extrabold"
+                        >
+                          {alert.ip_address}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-full bg-[#dc341e] text-white text-[11px] font-extrabold">
+                          {alert.account_count} حسابات
+                        </span>
+                        {alert.is_blocked && (
+                          <span className="px-2.5 py-1 rounded-full bg-black text-white text-[11px] font-extrabold">
+                            محظور
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {alert.is_blocked ? (
+                          <button
+                            onClick={async () => {
+                              await api.adminUnblockIp(alert.ip_address);
+                              loadAll();
+                            }}
+                            className="comic-btn px-3 py-1.5 rounded-lg bg-emerald-500 text-white text-xs font-extrabold"
+                          >
+                            إلغاء حظر IP
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              onClick={async () => {
+                                await api.adminBlockIp({
+                                  ip_address: alert.ip_address,
+                                  reason: `تعدد الحسابات (${alert.account_count} حسابات من نفس IP)`,
+                                  suspend_accounts: false,
+                                });
+                                loadAll();
+                              }}
+                              className="comic-btn px-3 py-1.5 rounded-lg bg-[#dc341e] text-white text-xs font-extrabold"
+                            >
+                              حظر IP فقط
+                            </button>
+                            <button
+                              onClick={async () => {
+                                if (!confirm(`حظر ${alert.ip_address} وتعطيل جميع الحسابات المرتبطة به؟`)) return;
+                                await api.adminBlockIp({
+                                  ip_address: alert.ip_address,
+                                  reason: `تعدد الحسابات (${alert.account_count} حسابات من نفس IP)`,
+                                  suspend_accounts: true,
+                                });
+                                loadAll();
+                              }}
+                              className="comic-btn px-3 py-1.5 rounded-lg bg-[#0f0d0a] text-[#ffc900] text-xs font-extrabold"
+                            >
+                              حظر IP + تعطيل الحسابات
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      {alert.accounts.map((acc) => (
+                        <div
+                          key={acc.user_id}
+                          className="flex items-center justify-between px-3 py-2 rounded-lg bg-white border-2 border-[#0f0d0a] text-xs"
+                        >
+                          <div>
+                            <div className="font-extrabold">{acc.name}</div>
+                            <div className="text-[11px] text-[#0f0d0a]/70" dir="ltr">
+                              {acc.email}
+                            </div>
+                          </div>
+                          <div className="text-left">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                acc.is_active ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"
+                              }`}
+                            >
+                              {acc.is_active ? "نشط" : "معطل"}
+                            </span>
+                            <div className="text-[10px] font-bold text-[#0f0d0a]/60 mt-0.5">
+                              {acc.plan} · {acc.hit_count} دخول
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Manual IP Block + Blocked IPs List */}
+          <div className="bg-white comic-panel rounded-xl p-5 space-y-4">
+            <h2 className="text-base font-extrabold">حظر عناوين IP ({security.blocked_ips.length})</h2>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!manualBlockIp.trim()) return;
+                await api.adminBlockIp({
+                  ip_address: manualBlockIp.trim(),
+                  reason: manualBlockReason.trim() || "Blocked by administrator",
+                });
+                setManualBlockIp("");
+                loadAll();
+              }}
+              className="flex flex-col sm:flex-row gap-2"
+            >
+              <input
+                type="text"
+                value={manualBlockIp}
+                onChange={(e) => setManualBlockIp(e.target.value)}
+                placeholder="مثال: 197.14.22.10"
+                dir="ltr"
+                className="sm:w-52 rounded-xl border-2 border-[#0f0d0a] bg-[#f6f1e6] px-3 py-2 text-xs font-bold"
+                required
+              />
+              <input
+                type="text"
+                value={manualBlockReason}
+                onChange={(e) => setManualBlockReason(e.target.value)}
+                placeholder="سبب الحظر"
+                className="flex-1 rounded-xl border-2 border-[#0f0d0a] bg-[#f6f1e6] px-3 py-2 text-xs font-bold"
+              />
+              <button
+                type="submit"
+                className="comic-btn px-4 py-2 rounded-xl bg-[#dc341e] text-white text-xs font-extrabold inline-flex items-center gap-1.5"
+              >
+                <Ban className="w-3.5 h-3.5" />
+                <span>حظر IP</span>
+              </button>
+            </form>
+
+            {security.blocked_ips.length > 0 && (
+              <div className="space-y-2">
+                {security.blocked_ips.map((b) => (
+                  <div
+                    key={b.ip_address}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#f6f1e6] border-2 border-[#0f0d0a] text-xs"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span dir="ltr" className="font-mono font-extrabold text-[#dc341e]">
+                        {b.ip_address}
+                      </span>
+                      <span className="font-bold text-[#0f0d0a]/80">{b.reason}</span>
+                    </div>
+                    <button
+                      onClick={async () => {
+                        await api.adminUnblockIp(b.ip_address);
+                        loadAll();
+                      }}
+                      className="px-3 py-1 rounded-lg bg-white border-2 border-[#0f0d0a] font-extrabold text-emerald-700"
+                    >
+                      إلغاء الحظر
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Security Events Log */}
+          <div className="bg-white comic-panel rounded-xl p-5 space-y-3">
+            <h2 className="text-base font-extrabold">
+              سجل الأحداث الأمنية (حقن الأوامر / محاولات التجاوز)
+            </h2>
+            {security.security_events.length === 0 ? (
+              <div className="p-4 rounded-xl bg-[#f6f1e6] border-2 border-[#0f0d0a] text-xs font-bold text-[#0f0d0a]/75">
+                لا توجد أحداث أمنية مسجلة بعد.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-right border-collapse">
+                  <thead>
+                    <tr className="bg-[#0f0d0a] text-[#ffc900]">
+                      <th className="p-2.5">النوع</th>
+                      <th className="p-2.5">الخطورة</th>
+                      <th className="p-2.5">المستخدم / IP</th>
+                      <th className="p-2.5">التفاصيل</th>
+                      <th className="p-2.5">الحالة</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {security.security_events.map((ev) => (
+                      <tr key={ev.id} className="border-t-2 border-[#0f0d0a]/15">
+                        <td className="p-2.5 font-extrabold">{ev.event_type}</td>
+                        <td className="p-2.5">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                              ev.severity === "high" || ev.severity === "critical"
+                                ? "bg-[#dc341e] text-white"
+                                : "bg-[#ffc900] text-[#0f0d0a]"
+                            }`}
+                          >
+                            {ev.severity}
+                          </span>
+                        </td>
+                        <td className="p-2.5" dir="ltr">
+                          <div>{ev.user_email || ev.user_id || "-"}</div>
+                          <div className="text-[10px] font-mono text-[#0f0d0a]/70">
+                            {ev.ip_address || "-"}
+                          </div>
+                        </td>
+                        <td className="p-2.5 max-w-xs truncate font-mono text-[11px]">
+                          {JSON.stringify(ev.details)}
+                        </td>
+                        <td className="p-2.5">
+                          {ev.resolved ? (
+                            <span className="text-emerald-700 font-extrabold">تمت المعالجة</span>
+                          ) : (
+                            <button
+                              onClick={async () => {
+                                await api.adminResolveSecurityEvent(ev.id);
+                                loadAll();
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-[#f6f1e6] border border-[#0f0d0a] font-extrabold"
+                            >
+                              تحديد كمعالج
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

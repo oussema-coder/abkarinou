@@ -1,7 +1,7 @@
 import uuid
 from pathlib import Path
 from typing import List, Optional
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from app.api.deps import get_user_id
@@ -16,7 +16,8 @@ from app.services.document_service import (
     validate_upload,
 )
 from app.services.embedding_service import embedding_service
-from app.services.usage_service import check_upload_limits
+from app.services.security_service import check_rate_limit, extract_client_ip
+from app.services.usage_service import check_ai_budget, check_upload_limits
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
@@ -62,6 +63,7 @@ def _index_document_sync(db: Session, doc: Document) -> Document:
 
 @router.post("/upload", response_model=DocumentOut)
 async def upload_document(
+    request: Request,
     file: UploadFile = File(...),
     title: Optional[str] = Form(default=None),
     subject: Optional[str] = Form(default=None),
@@ -70,6 +72,9 @@ async def upload_document(
     db: Session = Depends(get_db),
     user_id: str = Depends(get_user_id),
 ):
+    client_ip = extract_client_ip(request)
+    check_rate_limit(f"upload:{user_id}:{client_ip}", max_requests=20, window_seconds=300)
+    check_ai_budget(db, user_id)
     content = await file.read()
     check_upload_limits(db, user_id, len(content))
     try:

@@ -1,6 +1,6 @@
 import json
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from app.api.deps import get_user_id
@@ -13,7 +13,17 @@ from app.schemas.schemas import (
 )
 from app.services.export_service import export_to_docx, export_to_pdf
 from app.services.generation_service import generate_educational_document
-from app.services.usage_service import check_ai_budget, record_ai_usage
+from app.services.security_service import (
+    check_rate_limit,
+    extract_client_ip,
+    sanitize_user_input,
+    validate_model_name,
+)
+from app.services.usage_service import (
+    record_ai_usage,
+    release_ai_reservation,
+    reserve_ai_budget,
+)
 
 router = APIRouter(prefix="/api/generator", tags=["generator"])
 
@@ -41,12 +51,23 @@ def _serialize_generated(doc: GeneratedDocument) -> GeneratedDocumentOut:
 @router.post("/generate", response_model=GeneratedDocumentOut)
 def generate_document(
     req: GenerateDocumentRequest,
+    request: Request,
     db: Session = Depends(get_db),
     user_id: str = Depends(get_user_id),
 ):
-    check_ai_budget(db, user_id)
+    client_ip = extract_client_ip(request)
+    check_rate_limit(f"gen:{user_id}:{client_ip}", max_requests=15, window_seconds=60)
+
+    _, is_injection = sanitize_user_input(req.prompt, db=db, user_id=user_id, ip_address=client_ip)
+    if is_injection:
+        raise HTTPException(
+            status_code=400,
+            detail="عذراً، تم رفض الطلب لاحتوائه على محاولة تجاوز تعليمات الأمان.",
+        )
+
     settings_row = db.query(TeacherSettings).filter(TeacherSettings.user_id == user_id).first()
-    preferred_model = settings_row.preferred_model if settings_row else None
+    preferred_model = validate_model_name(settings_row.preferred_model if settings_row else None)
+    reserved = reserve_ai_budget(db, user_id, model_name=preferred_model, estimated_chars=len(req.prompt))
 
     try:
         title, content, answer_key, citations, usage = generate_educational_document(
@@ -55,6 +76,7 @@ def generate_document(
             model_name=preferred_model,
         )
     except Exception as exc:
+        release_ai_reservation(db, user_id, reserved)
         raise HTTPException(status_code=502, detail=str(exc))
 
     record_ai_usage(
@@ -63,6 +85,7 @@ def generate_document(
         preferred_model,
         usage.get("prompt_tokens", 0),
         usage.get("completion_tokens", 0),
+        reserved_amount=reserved,
     )
 
     meta = {
