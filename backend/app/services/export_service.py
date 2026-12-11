@@ -1,11 +1,14 @@
 import html
+import logging
 import re
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 from typing import List, Optional, Tuple
 
 import arabic_reshaper
+import pymupdf
 from bidi.algorithm import get_display
 from docx import Document as DocxDocument
 from docx.enum.table import WD_TABLE_ALIGNMENT, WD_ALIGN_VERTICAL
@@ -17,11 +20,16 @@ from PIL import Image, ImageDraw, ImageFont
 
 from app.core.config import settings
 
+logger = logging.getLogger(__name__)
+
 CHROME_CANDIDATES = [
     Path("C:/Program Files/Google/Chrome/Application/chrome.exe"),
     Path("C:/Program Files (x86)/Google/Chrome/Application/chrome.exe"),
     Path("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"),
     Path("C:/Program Files/Microsoft/Edge/Application/msedge.exe"),
+    Path("/usr/bin/google-chrome"),
+    Path("/usr/bin/chromium"),
+    Path("/usr/bin/chromium-browser"),
 ]
 
 
@@ -207,6 +215,8 @@ def _render_chart_png(title: str, items: List[Tuple[str, float]]) -> Path:
 
 def _set_paragraph_rtl(paragraph, align_right: bool = True) -> None:
     pPr = paragraph._p.get_or_add_pPr()
+    for old in pPr.findall(qn("w:bidi")):
+        pPr.remove(old)
     bidi = OxmlElement("w:bidi")
     bidi.set(qn("w:val"), "1")
     pPr.append(bidi)
@@ -216,15 +226,58 @@ def _set_paragraph_rtl(paragraph, align_right: bool = True) -> None:
 
 def _set_run_rtl(run) -> None:
     rPr = run._r.get_or_add_rPr()
+    for tag in ("w:rFonts", "w:rtl", "w:lang"):
+        for old in rPr.findall(qn(tag)):
+            rPr.remove(old)
+    rFonts = OxmlElement("w:rFonts")
+    rFonts.set(qn("w:ascii"), "Tahoma")
+    rFonts.set(qn("w:hAnsi"), "Tahoma")
+    rFonts.set(qn("w:cs"), "Tahoma")
+    rPr.insert(0, rFonts)
+
     rtl = OxmlElement("w:rtl")
     rtl.set(qn("w:val"), "1")
     rPr.append(rtl)
 
+    lang = OxmlElement("w:lang")
+    lang.set(qn("w:bidi"), "ar-SA")
+    rPr.append(lang)
+
 
 def _set_section_rtl(section) -> None:
     sectPr = section._sectPr
-    if sectPr.find(qn("w:bidi")) is None:
-        sectPr.append(OxmlElement("w:bidi"))
+    for old in sectPr.findall(qn("w:bidi")):
+        sectPr.remove(old)
+    bidi = OxmlElement("w:bidi")
+    bidi.set(qn("w:val"), "1")
+    sectPr.append(bidi)
+
+
+def _configure_docx_rtl_defaults(docx: DocxDocument) -> None:
+    normal = docx.styles["Normal"]
+    normal.font.name = "Tahoma"
+    pPr = normal.element.get_or_add_pPr()
+    for old in pPr.findall(qn("w:bidi")):
+        pPr.remove(old)
+    bidi = OxmlElement("w:bidi")
+    bidi.set(qn("w:val"), "1")
+    pPr.append(bidi)
+
+    rPr = normal.element.get_or_add_rPr()
+    for tag in ("w:rFonts", "w:rtl", "w:lang"):
+        for old in rPr.findall(qn(tag)):
+            rPr.remove(old)
+    rFonts = OxmlElement("w:rFonts")
+    rFonts.set(qn("w:ascii"), "Tahoma")
+    rFonts.set(qn("w:hAnsi"), "Tahoma")
+    rFonts.set(qn("w:cs"), "Tahoma")
+    rPr.insert(0, rFonts)
+    rtl = OxmlElement("w:rtl")
+    rtl.set(qn("w:val"), "1")
+    rPr.append(rtl)
+    lang = OxmlElement("w:lang")
+    lang.set(qn("w:bidi"), "ar-SA")
+    rPr.append(lang)
 
 
 def _style_heading_paragraph(paragraph, bg_hex: str, border_hex: str, is_rtl: bool, is_sub: bool = False) -> None:
@@ -311,8 +364,10 @@ def export_to_docx(
     content: str,
     answer_key: Optional[str] = None,
 ) -> Path:
-    is_rtl = language == "ar"
+    is_rtl = (language == "ar") or _has_arabic(title) or _has_arabic(content)
     docx = DocxDocument()
+    if is_rtl:
+        _configure_docx_rtl_defaults(docx)
 
     section = docx.sections[0]
     section.page_width = Mm(210)
@@ -343,15 +398,21 @@ def export_to_docx(
     ftr = section.footer
     fp = ftr.paragraphs[0]
     fp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    if is_rtl:
+        _set_paragraph_rtl(fp, align_right=False)
     fr_pg = fp.add_run()
     fr_pg.font.name = "Tahoma"
     fr_pg.font.size = Pt(9)
     fr_pg.font.color.rgb = RGBColor(0x64, 0x74, 0x8B)
+    if is_rtl:
+        _set_run_rtl(fr_pg)
     _add_page_number_field(fr_pg)
 
     # Styled Title Banner
     banner_tbl = docx.add_table(rows=1, cols=1)
     banner_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+    if is_rtl:
+        banner_tbl._tbl.tblPr.append(OxmlElement("w:bidiVisual"))
     banner_cell = banner_tbl.cell(0, 0)
     banner_cell.width = Inches(6.77)
     _set_cell_shading(banner_cell, "EFF6FF")
@@ -534,6 +595,10 @@ def export_to_docx(
 # ---------------------------------------------------------------------------
 
 def _find_chrome() -> Optional[Path]:
+    for name in ("google-chrome", "chromium", "chromium-browser", "chrome", "msedge"):
+        found = shutil.which(name)
+        if found:
+            return Path(found)
     for c in CHROME_CANDIDATES:
         if c.exists():
             return c
@@ -661,6 +726,153 @@ def _blocks_to_html(blocks: List[dict], title: str) -> str:
     return "\n".join(parts)
 
 
+def _blocks_to_story_html(blocks: List[dict], title: str, is_rtl: bool) -> str:
+    """Simplified HTML for PyMuPDF Story (no linear-gradient or fixed positioning)."""
+    parts: List[str] = []
+    last_heading = ""
+    clean_title = _clean_text(title)
+    align = "right" if is_rtl else "left"
+
+    for blk in blocks:
+        btype = blk["type"]
+        if btype == "hr":
+            parts.append('<hr style="border:none;border-top:1px solid #CBD5E1;margin:10px 0;"/>')
+        elif btype == "chart":
+            chart_png = _render_chart_png(blk["title"], blk["items"])
+            parts.append(
+                f'<div style="text-align:center;margin:10px 0;">'
+                f'<img src="{chart_png.name}" style="width:100%;max-width:500px;"/>'
+                f'</div>'
+            )
+        elif btype == "table":
+            rows = blk["rows"]
+            is_green = any(k in last_heading for k in ("أخطاء", "الأخطاء", "Erreur"))
+            th_bg = "#15803D" if is_green else "#1E3A8A"
+            trs = []
+            for r_idx, row in enumerate(rows):
+                tag = "th" if r_idx == 0 else "td"
+                bg = th_bg if r_idx == 0 else ("#F8FAFC" if r_idx % 2 == 1 else "#FFFFFF")
+                fg = "#FFFFFF" if r_idx == 0 else "#0F172A"
+                fw = "bold" if r_idx == 0 else "normal"
+                tds = "".join(
+                    f'<{tag} style="border:1px solid #CBD5E1;padding:5px 7px;background:{bg};color:{fg};font-weight:{fw};text-align:{align};">{html.escape(c)}</{tag}>'
+                    for c in row
+                )
+                trs.append(f"<tr>{tds}</tr>")
+            parts.append(
+                f'<table style="width:100%;border-collapse:collapse;margin:8px 0 12px 0;font-size:10.5px;">'
+                f'{"".join(trs)}</table>'
+            )
+        elif btype == "h1":
+            if blk["text"].strip() != clean_title:
+                last_heading = blk["text"]
+                parts.append(
+                    f'<h2 style="color:#1E3A8A;background:#EFF6FF;padding:6px 10px;border-radius:4px;font-size:13.5px;margin:12px 0 6px 0;text-align:{align};">{html.escape(blk["text"])}</h2>'
+                )
+        elif btype == "h2":
+            last_heading = blk["text"]
+            is_green = any(k in blk["text"] for k in ("أخطاء", "الأخطاء", "Erreur"))
+            fg = "#15803D" if is_green else "#1E3A8A"
+            bg = "#F0FDF4" if is_green else "#EFF6FF"
+            parts.append(
+                f'<h2 style="color:{fg};background:{bg};padding:6px 10px;font-size:13.5px;margin:12px 0 6px 0;text-align:{align};">{html.escape(blk["text"])}</h2>'
+            )
+        elif btype == "h3":
+            parts.append(
+                f'<h3 style="color:#DC2626;font-size:12px;border-bottom:1px solid #FECACA;padding-bottom:3px;margin:10px 0 4px 0;text-align:{align};">{html.escape(blk["text"])}</h3>'
+            )
+        elif btype == "bullet":
+            parts.append(
+                f'<p style="margin:3px 0;text-align:{align};">• {html.escape(blk["text"])}</p>'
+            )
+        else:
+            txt = blk["text"]
+            if set(txt) <= {".", " ", "…"} and len(txt) >= 10:
+                parts.append('<p style="color:#94A3B8;margin:4px 0;">................................................................................</p>')
+            else:
+                parts.append(f'<p style="margin:4px 0 6px 0;text-align:{align};">{html.escape(txt)}</p>')
+    return "\n".join(parts)
+
+
+def _export_pdf_with_pymupdf(
+    out_path: Path,
+    title: str,
+    subject: str,
+    grade: str,
+    language: str,
+    content: str,
+    answer_key: Optional[str],
+    is_rtl: bool,
+) -> Path:
+    direction = "rtl" if is_rtl else "ltr"
+    align = "right" if is_rtl else "left"
+    main_html = _blocks_to_story_html(_parse_markdown_blocks(content), title, is_rtl)
+
+    ak_html = ""
+    if answer_key:
+        ak_title = "الإصلاح النموذجي (ملحق خاص بالمعلم)" if is_rtl else ("Corrigé" if language == "fr" else "Answer Key")
+        ak_body = _blocks_to_story_html(_parse_markdown_blocks(answer_key), ak_title, is_rtl)
+        ak_html = (
+            f'<div style="page-break-before:always;">'
+            f'<div style="background:#FEF2F2;border:1.5px solid #EF4444;color:#B91C1C;font-size:14px;font-weight:bold;text-align:center;padding:8px;margin-bottom:12px;">'
+            f'{html.escape(ak_title)}</div>{ak_body}</div>'
+        )
+
+    story_html = f"""<!DOCTYPE html>
+<html lang="{language}" dir="{direction}">
+<head><meta charset="utf-8"/></head>
+<body style="font-family:sans-serif;color:#0F172A;font-size:11.5px;line-height:1.65;direction:{direction};text-align:{align};">
+  <div style="background:#EFF6FF;border:1.5px solid #2563EB;padding:12px 16px;margin-bottom:14px;text-align:center;">
+    <div style="font-size:10px;font-weight:bold;color:#DC2626;margin-bottom:4px;">{html.escape(subject)}  •  {html.escape(grade)}</div>
+    <div style="font-size:16px;font-weight:bold;color:#1E3A8A;">{html.escape(_clean_text(title))}</div>
+  </div>
+  {main_html}
+  {ak_html}
+</body>
+</html>"""
+
+    arch = pymupdf.Archive(str(settings.exports_path))
+    story = pymupdf.Story(html=story_html, archive=arch)
+    mediabox = pymupdf.paper_rect("a4")
+    where = mediabox + (38, 40, -38, -42)
+
+    tmp_raw = out_path.with_suffix(".raw.pdf")
+    writer = pymupdf.DocumentWriter(str(tmp_raw))
+    more = True
+    while more:
+        dev = writer.begin_page(mediabox)
+        more, _ = story.place(where)
+        story.draw(dev, None)
+        writer.end_page()
+    writer.close()
+    del writer
+    del story
+
+    # Add clean A4 border frame and page numbers
+    doc = pymupdf.open(str(tmp_raw))
+    blue_outer = (147 / 255, 197 / 255, 253 / 255)
+    blue_inner = (219 / 255, 234 / 255, 254 / 255)
+    slate = (100 / 255, 116 / 255, 139 / 255)
+    for idx, page in enumerate(doc, start=1):
+        r1 = mediabox + (18, 18, -18, -18)
+        r2 = mediabox + (22, 22, -22, -22)
+        page.draw_rect(r1, color=blue_outer, width=1.6)
+        page.draw_rect(r2, color=blue_inner, width=0.8)
+        page.insert_text(
+            (mediabox.width / 2 - 6, mediabox.height - 25),
+            f"{idx}",
+            fontsize=9,
+            color=slate,
+        )
+    doc.save(str(out_path))
+    doc.close()
+    try:
+        tmp_raw.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return out_path
+
+
 def export_to_pdf(
     doc_id: str,
     title: str,
@@ -672,10 +884,13 @@ def export_to_pdf(
 ) -> Path:
     chrome = _find_chrome()
     out_path = settings.exports_path / f"{doc_id}.pdf"
-    if not chrome:
-        return export_to_docx(doc_id, title, subject, grade, language, content, answer_key)
+    is_rtl = (language == "ar") or _has_arabic(title) or _has_arabic(content)
 
-    is_rtl = language == "ar"
+    if not chrome:
+        return _export_pdf_with_pymupdf(
+            out_path, title, subject, grade, language, content, answer_key, is_rtl
+        )
+
     direction = "rtl" if is_rtl else "ltr"
     motif_svg = _subject_svg_motif(subject)
     corner_svg = _corner_ornament_svg()
@@ -987,6 +1202,7 @@ def export_to_pdf(
                 str(chrome),
                 "--headless=new",
                 "--disable-gpu",
+                "--no-sandbox",
                 "--no-pdf-header-footer",
                 f"--print-to-pdf={out_path}",
                 tmp_html.as_uri(),
@@ -996,10 +1212,20 @@ def export_to_pdf(
             stderr=subprocess.PIPE,
             timeout=45,
         )
+    except Exception as exc:
+        logger.warning("Chrome PDF export failed (%s); falling back to PyMuPDF", exc)
+        return _export_pdf_with_pymupdf(
+            out_path, title, subject, grade, language, content, answer_key, is_rtl
+        )
     finally:
         try:
             tmp_html.unlink(missing_ok=True)
         except OSError:
             pass
+
+    if not out_path.exists() or out_path.stat().st_size < 100:
+        return _export_pdf_with_pymupdf(
+            out_path, title, subject, grade, language, content, answer_key, is_rtl
+        )
 
     return out_path
