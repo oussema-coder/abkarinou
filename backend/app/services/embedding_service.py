@@ -109,6 +109,28 @@ class EmbeddingService:
         except Exception as exc:
             logger.warning("Failed deleting chunks for %s: %s", document_id, exc)
 
+    def user_has_indexed_chunks(
+        self,
+        user_id: str,
+        document_ids: Optional[List[str]] = None,
+    ) -> bool:
+        collection = self._get_collection()
+        if collection.count() == 0:
+            return False
+
+        if document_ids and len(document_ids) > 0:
+            where_filter: Dict[str, Any] = {
+                "$and": [
+                    {"user_id": user_id},
+                    {"document_id": {"$in": document_ids}},
+                ]
+            }
+        else:
+            where_filter = {"user_id": user_id}
+
+        res = collection.get(where=where_filter, limit=1, include=[])
+        return len(res.get("ids") or []) > 0
+
     def query_chunks(
         self,
         user_id: str,

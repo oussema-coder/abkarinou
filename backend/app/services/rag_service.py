@@ -1,9 +1,27 @@
+import re
 from typing import Any, Dict, Generator, List, Optional, Tuple
 from app.schemas.schemas import SourceCitation
 from app.services.embedding_service import embedding_service
 from app.services.gemini_service import AB9ARINO_SYSTEM_PROMPT, gemini_service
 
 SIMILARITY_THRESHOLD = 0.28
+
+_FILE_QUERY_PATTERN = re.compile(
+    r"(?:"
+    r"الملف|ملف|ملفات|الملفات|المستند|مستند|مستندات|المستندات|"
+    r"الوثيقة|وثيقة|الوثائق|وثائق|المرفق|مرفق|المرفقات|"
+    r"رفعته|رفعتها|رفعت|أرفقته|أرفقت|حملته|حملتها|"
+    r"بي دي إف|وورد|باوربوينت|"
+    r"\bfichier(?:s)?\b|\bdocument(?:s)?\b|\bpièce jointe\b|\btéléversé\b|"
+    r"\bfile(?:s)?\b|\buploaded\b|\battached\b|\battachment\b|"
+    r"\bpdf\b|\bdocx\b|\bpptx\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _asks_about_uploaded_file(question: str) -> bool:
+    return bool(_FILE_QUERY_PATTERN.search(question or ""))
 
 
 def _format_retrieved_context(hits: List[Dict[str, Any]]) -> Tuple[str, List[SourceCitation]]:
@@ -46,6 +64,7 @@ def build_rag_prompt(
     language: str,
     context_text: str,
     has_selected_docs: bool,
+    has_indexed_docs: bool = False,
 ) -> str:
     lang_label = {"ar": "Arabic (Modern Standard Arabic)", "fr": "French", "en": "English"}.get(language, "Arabic")
 
@@ -65,11 +84,11 @@ IMPORTANT:
 Teacher's Question:
 {question}
 """
-    else:
-        if has_selected_docs:
-            return f"""Respond in {lang_label}.
+
+    if has_selected_docs:
+        return f"""Respond in {lang_label}.
 You are عبقرينو (Ab9arino).
-The teacher asked a question about their uploaded documents, but semantic search found NO relevant passages in the selected/uploaded documents.
+The teacher asked a question about their uploaded/selected documents, but semantic search found NO relevant passages in those documents.
 IMPORTANT:
 - Clearly inform the teacher that the uploaded documents do not contain information answering this question (do NOT pretend the documents contain it and do NOT invent any citations or page numbers).
 - If helpful, you may offer general primary-school pedagogical help while explicitly noting it is from general knowledge rather than their uploaded files.
@@ -77,13 +96,72 @@ IMPORTANT:
 Teacher's Question:
 {question}
 """
+
+    if not has_indexed_docs and _asks_about_uploaded_file(question):
         return f"""Respond in {lang_label}.
-You are عبقرينو (Ab9arino), an intelligent primary-school teaching assistant.
-Answer the teacher's request clearly, warmly, and pedagogically.
+You are عبقرينو (Ab9arino).
+The teacher is asking about a file or document, but they have NOT uploaded or selected any document yet.
+IMPORTANT:
+- Politely inform the teacher that no file is currently uploaded or selected, and ask them to upload the file and select it first so you can read and answer from it.
+- Do NOT pretend to have read any file and do NOT invent document contents.
 
 Teacher's Request:
 {question}
 """
+
+    return f"""Respond in {lang_label}.
+You are عبقرينو (Ab9arino), an intelligent primary-school teaching assistant.
+Answer the teacher's request clearly, warmly, and pedagogically from your educational knowledge.
+IMPORTANT:
+- Do NOT mention uploaded documents or say that uploaded documents lack information. Answer directly and naturally.
+
+Teacher's Request:
+{question}
+"""
+
+
+def _prepare_rag_context(
+    user_id: str,
+    question: str,
+    language: str,
+    document_ids: Optional[List[str]],
+    use_all_documents: bool,
+    top_k: int,
+) -> Tuple[str, List[SourceCitation], str]:
+    target_doc_ids = None if use_all_documents else (document_ids or [])
+    has_scope = use_all_documents or bool(target_doc_ids)
+
+    has_indexed_docs = False
+    hits: List[Dict[str, Any]] = []
+    if has_scope:
+        has_indexed_docs = embedding_service.user_has_indexed_chunks(
+            user_id=user_id,
+            document_ids=target_doc_ids,
+        )
+        if has_indexed_docs:
+            hits = embedding_service.query_chunks(
+                user_id=user_id,
+                query_text=question,
+                document_ids=target_doc_ids,
+                top_k=top_k,
+            )
+
+    context_text, citations = _format_retrieved_context(hits)
+    explicitly_selected_docs = (not use_all_documents) and bool(target_doc_ids)
+    should_report_missing_in_docs = (
+        has_indexed_docs
+        and not context_text
+        and (explicitly_selected_docs or _asks_about_uploaded_file(question))
+    )
+
+    prompt = build_rag_prompt(
+        question=question,
+        language=language,
+        context_text=context_text,
+        has_selected_docs=should_report_missing_in_docs,
+        has_indexed_docs=has_indexed_docs,
+    )
+    return prompt, citations, context_text
 
 
 def answer_with_rag(
@@ -96,24 +174,13 @@ def answer_with_rag(
     top_k: int = 6,
     model_name: Optional[str] = None,
 ) -> Tuple[str, List[SourceCitation], Dict[str, int]]:
-    target_doc_ids = None if use_all_documents else (document_ids or [])
-    has_docs_scope = use_all_documents or bool(target_doc_ids)
-
-    hits: List[Dict[str, Any]] = []
-    if use_all_documents or (target_doc_ids and len(target_doc_ids) > 0):
-        hits = embedding_service.query_chunks(
-            user_id=user_id,
-            query_text=question,
-            document_ids=target_doc_ids,
-            top_k=top_k,
-        )
-
-    context_text, citations = _format_retrieved_context(hits)
-    prompt = build_rag_prompt(
+    prompt, citations, context_text = _prepare_rag_context(
+        user_id=user_id,
         question=question,
         language=language,
-        context_text=context_text,
-        has_selected_docs=has_docs_scope and len(hits) == 0 or (has_docs_scope and not context_text),
+        document_ids=document_ids,
+        use_all_documents=use_all_documents,
+        top_k=top_k,
     )
 
     answer, usage = gemini_service.generate_text(
@@ -136,24 +203,13 @@ def stream_with_rag(
     top_k: int = 6,
     model_name: Optional[str] = None,
 ) -> Tuple[Generator[Dict[str, Any], None, None], List[SourceCitation]]:
-    target_doc_ids = None if use_all_documents else (document_ids or [])
-    has_docs_scope = use_all_documents or bool(target_doc_ids)
-
-    hits: List[Dict[str, Any]] = []
-    if use_all_documents or (target_doc_ids and len(target_doc_ids) > 0):
-        hits = embedding_service.query_chunks(
-            user_id=user_id,
-            query_text=question,
-            document_ids=target_doc_ids,
-            top_k=top_k,
-        )
-
-    context_text, citations = _format_retrieved_context(hits)
-    prompt = build_rag_prompt(
+    prompt, citations, context_text = _prepare_rag_context(
+        user_id=user_id,
         question=question,
         language=language,
-        context_text=context_text,
-        has_selected_docs=has_docs_scope and not context_text,
+        document_ids=document_ids,
+        use_all_documents=use_all_documents,
+        top_k=top_k,
     )
 
     stream = gemini_service.generate_stream(
